@@ -1,0 +1,743 @@
+---
+title: "Stage 2: raw EQAO tables to tidy data"
+date: now
+date-format: "YYYY-MM-DD HH:mm"
+format:
+  html:
+    toc: true
+    embed-resources: true
+  gfm: default
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  flow: restricted
+  data: ""
+  spec: "spec"
+  public: ""
+  memory: "6GB"
+---
+
+```{r configuration}
+#| echo: true
+
+# `flow`: the flow stage 1 was run for, "restricted" or "public".
+# `data`: the dataset folder stage 1 (`01_raw.qmd`) wrote: `raw/` and `eqao.duckdb`; empty means data_clean/<flow>. This document
+#   adds the tidy tables `<data>/<table>.parquet` and, in `eqao.duckdb`, a view of each in schema `main`.
+# `spec`: the same spec folder stage 1 used.
+# `public`: for a restricted dataset, the folder of a finished public dataset to show beside it (views `public_results`,
+#   `public_source_files` and `all_results`, for comparing what the suppressed files show with the unsuppressed figures).
+#   Empty means data_clean/public, when stage 2 has finished there.
+# Relative paths are relative to this document's folder.
+flow <- params$flow
+data_dir <- normalizePath(if (nzchar(params$data)) params$data else file.path("data_clean", flow))
+spec_dir <- params$spec
+public_dir <- ""
+if (nzchar(params$public)) {
+  stopifnot("`public` is not a finished public dataset (no _status.txt): render both documents with flow:public first" =
+              file.exists(file.path(params$public, "_status.txt")))
+  public_dir <- normalizePath(params$public)
+} else if (flow == "restricted" && file.exists(file.path("data_clean", "public", "_status.txt"))) {
+  public_dir <- normalizePath(file.path("data_clean", "public"))
+}
+```
+
+```{r setup}
+suppressPackageStartupMessages({
+  for (p in c("DBI", "arrow", "dbplyr", "digest", "duckdb", "jsonlite", "knitr", "tidyverse", "yaml")) {
+    if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
+  }
+  library(tidyverse)
+  library(dbplyr)
+  library(knitr)
+})
+options(dplyr.summarise.inform = FALSE)
+# The spec reader and the descriptions of the tidy tables (R/). The data itself is tidied below, in DuckDB, with dbplyr.
+for (f in c("spec", "files", "tables", "lint", "catalog")) source(file.path("R", str_c(f, ".R")))
+specs <- map(list.files(spec_dir, pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$", full.names = TRUE), read_spec)
+status_file <- file.path(data_dir, "raw", "_status.txt")
+stopifnot("run 01_raw.qmd first: there is no raw/_status.txt" = file.exists(status_file))
+status <- readLines(status_file)
+if (status[1] != "OK") stop("NOTHING WAS BUILT. Stage 1 ended with errors; fix them and render 01_raw.qmd again.", call. = FALSE)
+stopifnot("stage 1 was run for another flow: render both documents with the same `flow`" = status[2] == flow)
+con <- DBI::dbConnect(duckdb::duckdb(), file.path(data_dir, "eqao.duckdb"))
+run <- \(...) invisible(DBI::dbExecute(con, str_c(...)))
+sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
+sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
+run("set file_search_path = ", sql_text(data_dir))
+run("set memory_limit = ", sql_text(params$memory))
+run("set temp_directory = ", sql_text(file.path(data_dir, "_tmp")))
+run("set preserve_insertion_order = false")   # no step depends on the order of rows; sorting is explicit where it matters
+# every problem found is a row here; the verdict at the end counts the errors, and nothing is written when there is one
+findings <- finding(character(), character(), character(), character())
+add_findings <- function(new) findings <<- bind_rows(findings, new)
+```
+
+Stage 1 left the EQAO files as parquet, untouched, under `raw/`. This document turns them into the tidy tables of the
+dataset and checks the result. It is organised by what happens to the data, from the files to the finished tables:
+
+| Section | What happens |
+|:--|:----------|
+| 1 | The spec becomes tables |
+| 2 | Every cell of every file becomes a row (wide to long) |
+| 3 | Names and coded values are made readable and consistent |
+| 4 | Results: one row per published cell |
+| 5 | Students: one row per attempt, results, answers, missing values |
+| 6 | The spec's own tables and the file list |
+| 7 | Checks |
+| 8 | The tables are written as parquet; the database gets a view of each |
+
+This run is the **`r flow`** flow, from the files stage 1 wrote in `r file.path(data_dir, "raw")`.
+
+## 1. The spec as tables
+
+The hand-written spec says, for every file rule of every school year, what each source column is. Here it is expanded to
+one row per source column (`spec_columns`) and one row per code of every label set (`spec_labels`).
+
+```{r spec-tables}
+columns_of_rule <- function(spec, id) {
+  expanded <- expand_columns(spec, id)
+  is_student_file <- !"results" %in% expanded$table
+  ids <- file_id_columns(spec, id)
+  id_rows <- tibble(
+    source_column = names(ids),
+    role = if_else(map_lgl(ids, is.null), "dropped", "id"),
+    tidy_table = if (is_student_file) "students" else "results",
+    output_name = unname(map_chr(ids, \(def) output_name(def) %||% NA_character_)),
+    label_set = unname(map_chr(ids, def_field, field = "labels"))
+  )
+  if (!"na" %in% names(expanded)) expanded$na <- list(character())
+  attribute <- \(name) map_chr(expanded$attributes, \(a) as.character(a[[name]] %||% NA))
+  in_results <- expanded$table == "results"
+  values <- expanded |>
+    transmute(
+      source_column = column,
+      role = if_else(table == "students", "student", "value"),
+      tidy_table = table,
+      output_name = indicator,
+      label_set = labels,
+      subject = coalesce(attribute("subject"), unname(unlist(spec$subjects)[subject])),
+      subgroup = if_else(in_results, coalesce(unname(unlist(spec$subgroups)[subgroup]), "all"), NA),
+      category_code = category,
+      from_category_code = from_category,
+      reporting_window = if_else(in_results, coalesce(unname(unlist(spec$windows)[window]), "current"), NA),
+      stat = unname(unlist(spec$stats)[stat]),
+      result_grade = attribute("result_grade"),
+      is_prior_grade = if_else(table == "student_results", as.integer(map_lgl(attributes, \(a) isTRUE(a$prior))), NA_integer_),
+      na_tokens = map_chr(na, \(tokens) str_c(tokens %||% character(), collapse = "|"))
+    )
+  bind_rows(id_rows, values) |> mutate(file_id = id, .before = 1)
+}
+spec_columns <- map(specs, \(spec) {
+  map(names(spec$columns), \(id) columns_of_rule(spec, id)) |> list_rbind() |> mutate(school_year = spec$school_year, .before = 1)
+}) |> list_rbind()
+spec_labels <- map(specs, \(spec) {
+  imap(spec$label_sets, \(set, name) {
+    codes <- names(set)
+    order <- unlist(spec$label_order[[name]])
+    tibble(
+      school_year = spec$school_year, label_set = name, code = codes, label = as.character(unlist(set)),
+      label_order = if (is.null(order)) NA_integer_ else as.integer(unname(order[codes])),
+      is_no_value = as.integer(codes %in% no_value_tokens(spec, name)),
+      is_rollup = as.integer(codes %in% unlist(spec$rollup_categories))
+    )
+  }) |> list_rbind()
+}) |> list_rbind()
+tibble(table = c("spec_columns", "spec_labels"), rows = c(nrow(spec_columns), nrow(spec_labels)),
+       years = c(n_distinct(spec_columns$school_year), n_distinct(spec_labels$school_year))) |> kable(format.args = list(big.mark = ","))
+```
+
+## 2. From files to cells
+
+Each file is a wide table: one row per organisation or student, hundreds of columns. Every cell becomes one row of
+`cells` (file, row, column, text), for the columns the spec maps. Nothing is renamed or recoded here: `cells` is the raw
+text, one row per cell. `cell_map` says what the spec makes of each column.
+
+```{r cells}
+files <- DBI::dbGetQuery(con, "select * from raw._files")
+columns <- DBI::dbGetQuery(con, "select * from raw._columns")
+stopifnot("no file was converted by stage 1" = nrow(files) > 0)
+cell_map <- columns |>
+  filter(kept == 1L) |>
+  inner_join(spec_columns, by = c("school_year", "file_id", "header" = "source_column")) |>
+  filter(role != "dropped") |>
+  select(file_name, column, school_year, file_id, header, role, tidy_table, output_name, label_set, subject, subgroup,
+         category_code, from_category_code, reporting_window, stat, result_grade, is_prior_grade, na_tokens)
+DBI::dbWriteTable(con, "cell_map", as.data.frame(cell_map), temporary = TRUE, overwrite = TRUE)
+DBI::dbWriteTable(con, "spec_labels", as.data.frame(spec_labels), temporary = TRUE, overwrite = TRUE)
+run('create or replace temp table cells (file_name varchar, row_id bigint, "column" varchar, raw varchar)')
+# The one place SQL is needed: DuckDB's UNPIVOT turns the wide columns of one parquet file into rows in one pass.
+by_file <- split(cell_map$column, cell_map$file_name)
+iwalk(by_file, \(cols, file) {
+  listed <- str_c(sql_name(cols), collapse = ", ")
+  run("insert into cells select ", sql_text(file), ", file_row_number + 1, \"column\", raw from (unpivot (select file_row_number, ",
+      listed, " from read_parquet(", sql_text(str_c("raw/", str_remove(file, "(?i)\\.csv$"), ".parquet")), ", file_row_number = true)) ",
+      "on ", listed, " into name \"column\" value raw)")
+})
+cells <- tbl(con, "cells") |> inner_join(tbl(con, "cell_map"), by = c("file_name", "column"))
+tibble(files = n_distinct(cell_map$file_name), columns_mapped = nrow(cell_map),
+       cells = tbl(con, "cells") |> count() |> pull(n)) |> kable(format.args = list(big.mark = ","))
+```
+
+## 3. Names and values
+
+A cell that holds a code (`S`, `E`, `1`) shows the label the spec gives that code in that school year (`school`, `english`,
+`level_1`); a column with no label set keeps its text; an empty cell is `NA`; a code that means "no value" is `NA` with
+its reason kept (`no_value_reason`). A code its label set does not list is an error. Column names become the tidy names.
+
+```{r names-and-values}
+labels <- tbl(con, "spec_labels") |> mutate(known = 1L)
+source_files <- tbl(con, sql("select file_name, school_year, assessment, product, release, is_provisional from raw._files"))
+labelled <- cells |>
+  filter(role %in% c("id", "student") | tidy_table %in% c("student_results", "student_answers")) |>
+  mutate(code = na_if(raw, "")) |>
+  left_join(labels, by = c("school_year", "label_set", "code")) |>
+  mutate(
+    value = case_when(
+      is.na(code) ~ NA_character_,
+      is.na(label_set) & sql("list_contains(string_split(na_tokens, '|'), code)") ~ NA_character_,
+      is.na(label_set) ~ code,
+      role != "id" & is_no_value == 1L ~ NA_character_,
+      .default = label
+    ),
+    no_value_reason = case_when(
+      is.na(code) ~ NA_character_,
+      is.na(label_set) & sql("list_contains(string_split(na_tokens, '|'), code)") ~ "missing_unknown",
+      role != "id" & is_no_value == 1L ~ label,
+      .default = NA_character_
+    ),
+    is_unknown_code = !is.na(label_set) & !is.na(code) & is.na(known)
+  ) |>
+  select(file_name, row_id, school_year, file_id, header, role, tidy_table, output_name, label_set, subject,
+         result_grade, is_prior_grade, code, value, no_value_reason, value_order = label_order, is_unknown_code) |>
+  compute(name = "labelled_cells", temporary = TRUE)
+
+# the columns that identify an organisation, one row per row of every file
+ID_COLUMNS <- c("org_id", "org_level", "language", "board_mident", "board_name", "school_mident", "school_name", "funding_type",
+                "record_status", "school_level", "grade", "eligibility", "administration", "subject")
+wide_ids <- labelled |>
+  filter(role == "id") |>
+  select(file_name, row_id, output_name, value) |>
+  pivot_wider(names_from = output_name, values_from = value, values_fn = ~ max(.x, na.rm = TRUE))
+absent_ids <- setdiff(ID_COLUMNS, colnames(wide_ids))
+file_rows <- wide_ids |>
+  mutate(!!!set_names(rep(list(sql("cast(null as varchar)")), length(absent_ids)), absent_ids)) |>
+  rename(subject_from_id = subject) |>
+  compute(name = "file_rows", temporary = TRUE)
+
+has_results <- cell_map |> filter(tidy_table == "results") |> nrow() > 0
+has_students <- cell_map |> filter(tidy_table == "students") |> nrow() > 0
+unknown <- labelled |> filter(is_unknown_code) |> count(file_name, header, label_set, code) |> collect()
+add_findings(finding(rep("error", nrow(unknown)), rep("unknown_code", nrow(unknown)), str_c(unknown$file_name, " ", unknown$header),
+                     str_c("code ", unknown$code, " has no label in '", unknown$label_set, "' (", unknown$n, " cell(s))")))
+labelled |> filter(role == "id") |> summarise(id_cells = n(), rows = n_distinct(file_name, row_id)) |> kable(format.args = list(big.mark = ","))
+```
+
+## 4. Results
+
+The published numbers of the aggregate files. Each number is read as a number (`12`, `12.5`, `12%`), or as its reason
+when EQAO wrote a token in its place (`N/R` is `not_reported`, `N/D` is `no_data`, `<1%` is `below_one_percent`, `N/A` is
+`not_applicable`); anything else is an error. The same number published in several files is kept once and remembers every
+file. The numbers of one cell (a count and a percent, or the statistics of the strands-and-skills files) become one row.
+
+```{r results-numbers}
+#| eval: !expr has_results
+numbers <- cells |>
+  filter(tidy_table == "results", role == "value") |>
+  mutate(
+    is_text = stat == "middle50_pct_correct",
+    subject_from_name = subject,
+    reason = case_when(
+      raw == "N/R" ~ "not_reported", raw == "S. R." ~ "not_reported", raw == "N/D" ~ "no_data", raw == "A/D" ~ "no_data",
+      raw == "<1%" ~ "below_one_percent", raw == "<1 %" ~ "below_one_percent", raw == "N/A" ~ "not_applicable",
+      raw == "n/a" ~ "not_applicable", raw == "S. O." ~ "not_applicable", raw == "-" ~ "not_applicable"
+    ),
+    parsed_number = if_else(
+      sql("regexp_full_match(raw, '\\s*[0-9]+(\\.[0-9]+)?\\s*%?\\s*')"),
+      sql("cast(regexp_replace(raw, '[\\s%]', '', 'g') as double)"), NA_real_),
+    years_back = case_when(reporting_window == "current" ~ 0L, reporting_window == "last_year" ~ 1L, reporting_window == "two_years_ago" ~ 2L)
+  ) |>
+  inner_join(source_files, by = c("file_name", "school_year")) |>
+  left_join(tbl(con, "file_rows"), by = c("file_name", "row_id")) |>
+  left_join(labels |> select(school_year, label_set, category_code = code, category = label, category_order = label_order, category_rollup = is_rollup),
+            by = c("school_year", "label_set", "category_code")) |>
+  left_join(labels |> select(school_year, label_set, from_category_code = code, from_category = label, from_category_order = label_order, from_rollup = is_rollup),
+            by = c("school_year", "label_set", "from_category_code")) |>
+  mutate(
+    number = if_else(is.na(reason) & !is_text, parsed_number, NA_real_),
+    text = if_else(is.na(reason) & is_text, raw, NA_character_),
+    subject = coalesce(subject_from_name, subject_from_id),
+    data_year = sql("cast(cast(left(school_year, 4) as integer) - years_back as varchar) || '-' || cast(cast(right(school_year, 4) as integer) - years_back as varchar)"),
+    is_rollup = as.integer(coalesce(category_rollup, 0L) == 1L | coalesce(from_rollup, 0L) == 1L),
+    value_problem = case_when(
+      !is.na(reason) ~ NA_character_,
+      is_text & raw == "" ~ "unknown code in a value column",
+      is_text ~ NA_character_,
+      is.na(parsed_number) ~ "unknown code in a value column",
+      stat == "count" & parsed_number != round(parsed_number) ~ "a count is not a whole number",
+      stat != "count" & parsed_number > 100 ~ "a percent is above 100"
+    ),
+    column_problem = case_when(
+      is.na(years_back) ~ "reporting window with no known year offset",
+      !is.na(subject_from_name) & !is.na(subject_from_id) ~ "subject comes from both an id column and the column names",
+      !is.na(category_code) & is.na(category) ~ "category token with no label",
+      !is.na(from_category_code) & is.na(from_category) ~ "category token with no label"
+    )
+  )
+problems <- numbers |>
+  filter(!is.na(value_problem) | !is.na(column_problem)) |>
+  count(file_name, header, problem = coalesce(value_problem, column_problem)) |>
+  collect()
+add_findings(finding(rep("error", nrow(problems)), rep("numbers", nrow(problems)), str_c(problems$file_name, " ", problems$header),
+                     str_c(problems$problem, " (", problems$n, " cell(s))")))
+
+ATTRIBUTES <- c("data_year", "board_name", "school_name", "funding_type", "record_status", "from_category_code",
+                "from_category_order", "category_code", "category_order", "is_rollup", "is_provisional")
+long <- numbers |>
+  mutate(
+    indicator = output_name, source_file = file_name, source_column = header,
+    # Grade 10 files have no OrgID. EQAO's OrgID of a school is its school mident, of a board its board mident, and of the province 0 (observed in
+    # the other assessments), so a missing one is filled the same way: one identity per organisation in every assessment.
+    org_id = coalesce(org_id, case_when(org_level == "school" ~ school_mident, org_level == "board" ~ board_mident, org_level == "province" ~ "0")),
+    across(c(org_level, org_id, board_mident, school_mident, school_level, grade, eligibility, administration, subject, from_category, category),
+           ~ coalesce(.x, "none"))
+  ) |>
+  select(all_of(c(RESULTS_KEY, "stat", ATTRIBUTES, "number", "text", "reason", "source_file", "source_column"))) |>
+  compute(name = "long_numbers", temporary = TRUE)
+long |> summarise(numbers_read = n(), files = n_distinct(source_file)) |> kable(format.args = list(big.mark = ","))
+```
+
+```{r results-collapse}
+#| eval: !expr has_results
+# The same number in several files: the copies must agree (value, reason, record status); the first file by name is kept and
+# every file and source column is remembered.
+KEY_STAT <- c(RESULTS_KEY, "stat")
+part <- str_c("partition by ", str_c(sql_name(KEY_STAT), collapse = ", "))
+counted <- long |>
+  mutate(file_count = sql(str_c("count(*) over (", part, ")")),
+         copy_number = sql(str_c("row_number() over (", part, " order by source_file)")))
+repeated <- counted |>
+  filter(file_count > 1L) |>
+  group_by(across(all_of(KEY_STAT))) |>
+  summarise(
+    distinct_values = n_distinct(number, text, reason, record_status),
+    files_text = sql("string_agg(source_file, '|' order by source_file)"),
+    columns_text = sql("string_agg(source_column, '|' order by source_file)")
+  )
+distinct_numbers <- counted |>
+  filter(copy_number == 1L) |>
+  left_join(repeated, by = KEY_STAT) |>
+  mutate(
+    distinct_values = coalesce(distinct_values, 1L),
+    files_text = coalesce(files_text, source_file),
+    columns_text = coalesce(columns_text, source_column)
+  ) |>
+  compute(name = "distinct_numbers", temporary = TRUE)
+reconcile <- tibble(
+  numbers_read = long |> count() |> pull(n),
+  numbers_kept = distinct_numbers |> count() |> pull(n),
+  copies_collapsed = distinct_numbers |> summarise(n = sum(file_count - 1L, na.rm = TRUE)) |> pull(n),
+  files_disagree = distinct_numbers |> filter(distinct_values > 1L) |> count() |> pull(n)
+)
+add_findings(finding("error", "numbers_agree", "results", str_c(reconcile$files_disagree, " number(s) hold different values in different files")) |>
+               filter(reconcile$files_disagree > 0))
+add_findings(finding("error", "reconcile", "results", "numbers read are not numbers kept plus copies collapsed") |>
+               filter(reconcile$numbers_read != reconcile$numbers_kept + reconcile$copies_collapsed))
+repeated_rows <- long |> count(source_file, across(all_of(KEY_STAT)), source_column) |> filter(n > 1L) |> count(source_file) |> collect()
+add_findings(finding(rep("error", nrow(repeated_rows)), rep("repeated_rows", nrow(repeated_rows)), repeated_rows$source_file,
+                     str_c("the same row appears more than once (", repeated_rows$n, " key(s))")))
+kable(reconcile, format.args = list(big.mark = ","))
+```
+
+```{r results-pair}
+#| eval: !expr has_results
+VALUES <- c("count", "percent", "avg_pct_correct", "median_pct_correct", "min_pct_correct", "max_pct_correct", "middle50_pct_correct")
+value_exprs <- c(
+  map(set_names(VALUES[1:6]), \(v) expr(max(if_else(stat == !!v, number, NA_real_), na.rm = TRUE))),
+  list(middle50_pct_correct = expr(max(if_else(stat == "middle50_pct_correct", text, NA_character_), na.rm = TRUE)))
+)
+reason_exprs <- map(set_names(VALUES, str_c(VALUES, "_na_reason")), \(v) expr(
+  case_when(
+    sum(if_else(stat == !!v, 1L, 0L), na.rm = TRUE) == 0L ~ "not_in_source",
+    .default = coalesce(max(if_else(stat == !!v, reason, NA_character_), na.rm = TRUE), "none")
+  )))
+column_exprs <- map(set_names(VALUES, str_c(".cols_", VALUES)), \(v) expr(max(if_else(stat == !!v, columns_text, NA_character_), na.rm = TRUE)))
+cells_wide <- distinct_numbers |>
+  group_by(across(all_of(RESULTS_KEY))) |>
+  summarise(
+    !!!map(set_names(ATTRIBUTES), \(a) expr(min(!!sym(a), na.rm = TRUE))),
+    !!!value_exprs, !!!reason_exprs, !!!column_exprs,
+    .files = sql("list_sort(list_distinct(flatten(list(string_split(files_text, '|')))))")
+  ) |>
+  ungroup() |>
+  compute(name = "cells_wide", temporary = TRUE)
+
+results <- cells_wide |>
+  mutate(.columns = sql(str_c("string_split(concat_ws('|', ", str_c(sql_name(str_c(".cols_", VALUES)), collapse = ", "), "), '|')"))) |>
+  mutate(
+    source_file = sql('".files"[1]'),
+    also_in = sql("nullif(array_to_string(\".files\"[2:], '|'), '')"),
+    source_columns = sql("array_to_string(list_filter(\".columns\", lambda x, i: list_position(\".columns\", x) = i), '|')"),
+    count = as.integer(count)
+  ) |>
+  select(all_of(RESULTS_COLUMNS))
+results |> count() |> pull(n) |> format(big.mark = ",") |> str_c(" cells (rows of `results`)") |> cat()
+```
+
+## 5. Students
+
+The student-level files (restricted flow only). One row of `students` per test attempt, identified by the school year,
+assessment, product, release, student id, administration and grade (`attempt_id`); `student_results` has one row per
+attempt, subject and result grade; `student_answers` one row per questionnaire item; `student_missing` one row per
+cell of `students` that held a "no value" code, with the reason.
+
+```{r students}
+#| eval: !expr has_students
+STUDENT_KEY_COLS <- c("school_year", "assessment", "product", "release", "student_id", "administration", "grade")
+lab <- tbl(con, "labelled_cells")
+student_rows <- lab |>
+  filter(tidy_table == "students") |>
+  group_by(file_name, row_id) |>
+  summarise(
+    student_id = max(if_else(output_name == "student_id", value, NA_character_), na.rm = TRUE),
+    administration = max(if_else(output_name == "administration", value, NA_character_), na.rm = TRUE),
+    grade = max(if_else(output_name == "grade", value, NA_character_), na.rm = TRUE)
+  ) |>
+  ungroup() |>
+  inner_join(source_files, by = "file_name") |>
+  mutate(
+    own_grade = grade,
+    across(c(student_id, administration, grade), ~ coalesce(.x, "none"))
+  ) |>
+  mutate(attempt_id = sql("concat_ws('/', school_year, assessment, product, release, student_id, administration, grade)")) |>
+  compute(name = "student_rows", temporary = TRUE)
+
+student_fields <- setdiff(canonical_columns(specs, "students"),
+                          c(STUDENT_KEY_COLS, "attempt_id", "is_provisional", "source_file", "board_mident", "board_name",
+                            "school_mident", "school_name", "language"))
+field_values <- lab |>
+  filter(tidy_table == "students", role == "student") |>
+  select(file_name, row_id, output_name, value) |>
+  pivot_wider(names_from = output_name, values_from = value, values_fn = ~ max(.x, na.rm = TRUE))
+no_such_field <- setdiff(student_fields, colnames(field_values))
+students <- student_rows |>
+  left_join(tbl(con, "file_rows") |> select(file_name, row_id, board_mident, board_name, school_mident, school_name, language),
+            by = c("file_name", "row_id")) |>
+  left_join(field_values |> select(file_name, row_id, any_of(student_fields)), by = c("file_name", "row_id")) |>
+  mutate(!!!set_names(rep(list(sql("cast(null as varchar)")), length(no_such_field)), no_such_field)) |>
+  mutate(source_file = file_name, is_provisional = as.integer(is_provisional)) |>
+  select(all_of(canonical_columns(specs, "students"))) |>
+  compute(name = "students_t", temporary = TRUE)
+
+student_missing <- lab |>
+  filter(tidy_table == "students", role == "student", !is.na(no_value_reason), !output_name %in% c("student_id", "administration", "grade")) |>
+  inner_join(student_rows |> select(file_name, row_id, school_year_a = school_year, attempt_id), by = c("file_name", "row_id")) |>
+  transmute(school_year = school_year_a, attempt_id, column_name = output_name, reason = no_value_reason) |>
+  compute(name = "student_missing_t", temporary = TRUE)
+
+student_answers <- lab |>
+  filter(tidy_table == "student_answers") |>
+  inner_join(student_rows |> select(file_name, row_id, school_year_a = school_year, assessment, product, release, student_id,
+                                    administration, grade, attempt_id), by = c("file_name", "row_id")) |>
+  transmute(school_year = school_year_a, assessment, product, release, student_id, administration, grade, attempt_id,
+            question = output_name, response = value, response_code = code, response_order = as.integer(value_order),
+            response_na_reason = coalesce(no_value_reason, if_else(is.na(value), "empty", "none"))) |>
+  compute(name = "student_answers_t", temporary = TRUE)
+tibble(table = c("students", "student_missing", "student_answers"),
+       rows = c(students |> count() |> pull(n), student_missing |> count() |> pull(n), student_answers |> count() |> pull(n))) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+### The results of each attempt, and the back-fill
+
+```{r student-results}
+#| eval: !expr has_students
+sr_cols <- canonical_columns(specs, "student_results")
+sr_fixed <- c(STUDENT_KEY_COLS, "attempt_id", "subject", "result_grade", "is_prior_grade", "level_source")
+sr_indicators <- setdiff(sr_cols, sr_fixed) |> keep(\(x) !str_detect(x, "_order$|_na_reason$"))
+sr_with_order <- intersect(str_c(sr_indicators, "_order"), sr_cols)
+sr_with_reason <- intersect(str_c(sr_indicators, "_na_reason"), sr_cols)
+# the reason beside a value: the label of EQAO's code where it meant "no value", `empty` for an empty cell, `none` for a value,
+# `not_in_source` where the file has no such column
+reason_beside <- function(indicator) {
+  expr(case_when(
+    sum(if_else(output_name == !!indicator, 1L, 0L), na.rm = TRUE) == 0L ~ "not_in_source",
+    .default = coalesce(
+      max(if_else(output_name == !!indicator, no_value_reason, NA_character_), na.rm = TRUE),
+      if_else(is.na(max(if_else(output_name == !!indicator, value, NA_character_), na.rm = TRUE)), "empty", "none"))))
+}
+published <- lab |>
+  filter(tidy_table == "student_results") |>
+  inner_join(student_rows |> select(file_name, row_id, school_year_a = school_year, assessment, product, release, student_id,
+                                    administration, grade, attempt_id, own_grade), by = c("file_name", "row_id")) |>
+  mutate(result_grade = if_else(result_grade == "grade", own_grade, result_grade)) |>
+  group_by(school_year = school_year_a, assessment, product, release, student_id, administration, grade, attempt_id, subject,
+           result_grade, is_prior_grade) |>
+  summarise(
+    !!!map(set_names(sr_indicators), \(v) expr(max(if_else(output_name == !!v, value, NA_character_), na.rm = TRUE))),
+    !!!map(set_names(sr_with_order), \(v) expr(max(if_else(output_name == !!str_remove(v, "_order$"), value_order, NA_integer_), na.rm = TRUE))),
+    !!!map(set_names(sr_with_reason), \(v) reason_beside(str_remove(v, "_na_reason$")))
+  ) |>
+  ungroup() |>
+  compute(name = "sr_published", temporary = TRUE)
+```
+
+A result of one grade is stated by the file of the year it was written and again by each later file that carries it as a
+`Prior_` column. Every row of that result gets the best level the files state, so "student X's grade 6 reading level" has one
+answer: a missing level is filled from another file that states the same result (another school year's, or the same year's: a Grade 3
+student's own result for the empty `Prior_G3_` columns of the file), and where two files state different levels the newer file's wins (`level_source` says which happened). Students are matched on the OEN, subject, result grade and the
+school year the result was written (an inference: the file's year minus the record's grade less the carried grade). Only the
+level is back-filled.
+
+```{r backfill}
+#| eval: !expr has_students
+placed <- published |>
+  left_join(students |> select(attempt_id, student_oen), by = "attempt_id") |>
+  mutate(
+    start_year = as.integer(substr(school_year, 1, 4)),
+    record_grade = if_else(assessment == "G36", sql("try_cast(grade as integer)"), sql("try_cast(substr(assessment, 2) as integer)")),
+    written_year = if_else(is_prior_grade == 1L, start_year - (record_grade - sql("try_cast(result_grade as integer)")), start_year)
+  )
+located <- placed |> filter(!is.na(student_oen), student_oen != "", !is.na(written_year))
+donors <- located |>
+  filter(!is.na(level)) |>
+  select(student_oen, subject, result_grade, written_year, donor_year = school_year, donor_product = product, donor_attempt = attempt_id,
+         donor_level = level, donor_level_order = level_order, donor_level_na_reason = level_na_reason)
+picked <- located |>
+  select(attempt_id, subject, result_grade, is_prior_grade, school_year, student_oen, written_year, held_level = level) |>
+  inner_join(donors, by = c("student_oen", "subject", "result_grade", "written_year"), relationship = "many-to-many") |>
+  filter(is.na(held_level) | (donor_year > school_year & donor_level != held_level)) |>
+  mutate(rn = sql("row_number() over (partition by attempt_id, subject, result_grade, is_prior_grade order by donor_year desc, donor_product, donor_attempt)")) |>
+  filter(rn == 1L) |>
+  select(attempt_id, subject, result_grade, is_prior_grade, donor_year, donor_level, donor_level_order, donor_level_na_reason)
+student_results <- published |>
+  left_join(picked, by = c("attempt_id", "subject", "result_grade", "is_prior_grade")) |>
+  mutate(
+    level_source = case_when(
+      is.na(donor_year) ~ "published", donor_year > school_year ~ "from_later_file",
+      donor_year == school_year ~ "from_same_year", .default = "from_earlier_file"
+    ),
+    level = if_else(is.na(donor_year), level, donor_level),
+    level_order = as.integer(if_else(is.na(donor_year), level_order, donor_level_order)),
+    level_na_reason = if_else(is.na(donor_year), level_na_reason, donor_level_na_reason),
+    is_prior_grade = as.integer(is_prior_grade)
+  ) |>
+  select(all_of(sr_cols)) |>
+  compute(name = "student_results_t", temporary = TRUE)
+student_results |> count(level_source) |> arrange(level_source) |> collect() |> kable(format.args = list(big.mark = ","))
+```
+
+## 6. The spec's own tables and the file list
+
+`source_files` has one row per file read; `source_dictionary` one row per source column the spec maps, with what it becomes
+and EQAO's wording; `label_codes` every code of every label set. They hold no data.
+
+```{r spec-own}
+years_read <- unique(files$school_year)
+source_dictionary <- map(keep(specs, \(s) s$school_year %in% years_read), source_dictionary_table) |> list_rbind()
+label_codes <- map(keep(specs, \(s) s$school_year %in% years_read), label_codes_table) |> list_rbind()
+source_files_table_ <- files |>
+  transmute(school_year, assessment, product, release, file_name, is_provisional = as.integer(is_provisional), row_count = as.integer(rows),
+            column_count = as.integer(kept_columns), instances = as.integer(instances), sha256, encoding)
+DBI::dbWriteTable(con, "source_files_t", as.data.frame(source_files_table_), temporary = TRUE, overwrite = TRUE)
+DBI::dbWriteTable(con, "source_dictionary_t", as.data.frame(source_dictionary), temporary = TRUE, overwrite = TRUE)
+DBI::dbWriteTable(con, "label_codes_t", as.data.frame(label_codes), temporary = TRUE, overwrite = TRUE)
+tibble(table = c("source_files", "source_dictionary", "label_codes"),
+       rows = c(nrow(source_files_table_), nrow(source_dictionary), nrow(label_codes))) |> kable(format.args = list(big.mark = ","))
+```
+
+## 7. Checks
+
+```{r checks}
+tables <- c(
+  list(source_files = tbl(con, "source_files_t"), source_dictionary = tbl(con, "source_dictionary_t"), label_codes = tbl(con, "label_codes_t")),
+  if (has_results) list(results = results),
+  if (has_students) list(
+    students = tbl(con, "students_t"), student_results = tbl(con, "student_results_t"),
+    student_answers = tbl(con, "student_answers_t"), student_missing = tbl(con, "student_missing_t")
+  )
+)
+n_rows <- \(x) x |> count() |> pull(n)
+# keys: never NA, unique
+key_check <- function(name) {
+  key <- TABLE_KEYS[[name]]
+  x <- tables[[name]]
+  na_keys <- x |> filter(if_any(all_of(key), is.na)) |> n_rows()
+  repeated <- x |> count(across(all_of(key))) |> filter(n > 1L) |> n_rows()
+  bind_rows(
+    if (na_keys) finding("error", "key", name, str_c(na_keys, " row(s) hold NA in a key column")),
+    if (repeated) finding("error", "key", name, str_c(repeated, " key(s) are not unique (", str_c(key, collapse = ", "), ")"))
+  )
+}
+add_findings(map(names(tables), key_check) |> list_rbind())
+if (has_results) {
+  # a value is empty exactly where its reason is not `none`
+  bad <- map_int(VALUES, \(v) results |> filter(is.na(.data[[v]]) != (.data[[str_c(v, "_na_reason")]] != "none")) |> n_rows())
+  add_findings(finding(rep("error", sum(bad > 0)), rep("values", sum(bad > 0)), "results",
+                       str_c(VALUES[bad > 0], " is empty where its reason is `none`, or filled where it is not")))
+  # every organisation has an org_id, and one school has the same org_id in every assessment
+  no_org_id <- results |> filter(org_id == "none") |> n_rows()
+  if (no_org_id) add_findings(finding("error", "org_id", "results", str_c(no_org_id, " row(s) have no org_id")))
+  split_ids <- results |> filter(org_level == "school") |> distinct(school_mident, org_id) |> count(school_mident) |> filter(n > 1L) |> n_rows()
+  if (split_ids) add_findings(finding("error", "org_id", "results", str_c(split_ids, " school(s) have more than one org_id")))
+  # suppressed values must never reach the restricted flow
+  if (flow == "restricted") {
+    suppressed <- results |> filter(if_any(all_of(str_c(VALUES, "_na_reason")), ~ .x == "not_reported")) |> n_rows()
+    if (suppressed) add_findings(finding("error", "flow", "results", "the restricted flow holds suppressed (not_reported) values"))
+  }
+  # a file whose numbers are almost all "no number" is probably empty or misread (a warning)
+  sparse <- distinct_numbers |>
+    group_by(source_file) |>
+    summarise(share = mean(if_else(!is.na(reason), 1, 0), na.rm = TRUE), numbers = n()) |>
+    filter(share > MAX_NO_VALUE_SHARE) |>
+    collect()
+  add_findings(finding(rep("warning", nrow(sparse)), rep("values", nrow(sparse)), sparse$source_file,
+                       sprintf("%.0f%% of the published numbers have no value (a reason instead)", 100 * sparse$share)))
+}
+if (has_students) {
+  if (flow == "public") add_findings(finding("error", "flow", "students", "the public flow holds student-level rows"))
+  rows_in_students <- tables$students |> count(file_name = source_file) |> collect()
+  student_file_rows <- files |> inner_join(rows_in_students, by = "file_name") |> filter(rows != n)
+  add_findings(finding(rep("error", nrow(student_file_rows)), rep("student_rows", nrow(student_file_rows)), student_file_rows$file_name,
+                       str_c(student_file_rows$rows, " rows read but ", student_file_rows$n, " student rows kept")))
+  no_id <- tables$students |> filter(student_id == "none") |> n_rows()
+  if (no_id) add_findings(finding("error", "student_id", "students", str_c(no_id, " record(s) have no student id")))
+  # the back-fill only adds
+  bad_backfill <- tables$student_results |> filter(level_source != "published", is.na(level)) |> n_rows()
+  if (bad_backfill) add_findings(finding("error", "backfill", "student_results", "a row was back-filled from another file but has no level"))
+}
+# every file that has rows reaches the output
+reach <- bind_rows(
+  if (has_results) {
+    # a file whose numbers were all published in other files too is named in `also_in`
+    results |> distinct(source_file, also_in) |> collect() |>
+      transmute(file = map2(source_file, also_in, \(first, others) c(first, if (!is.na(others)) str_split_1(others, fixed("|"))))) |>
+      unnest(file) |> distinct()
+  },
+  if (has_students) tables$students |> distinct(file = source_file) |> collect()
+)
+unplaced <- files |> filter(rows > 0, !file_name %in% reach$file)
+add_findings(finding(rep("error", nrow(unplaced)), rep("file_reaches_output", nrow(unplaced)), unplaced$file_name,
+                     "the file has rows but none reached the output"))
+if (nrow(findings)) kable(findings |> mutate(across(everything(), as.character))) else cat("No finding: every check passed.\n")
+```
+
+## 8. Writing the tidy tables, and the database
+
+Each table is written as one unpartitioned parquet file `<table>.parquet`, sorted by its key (`school_year` is the last column), with its description and the
+description of every column in the file's metadata. `eqao.duckdb` gets a view of each in schema `main`, the convenience views
+of the dataset's catalog, and a `dictionary`. Nothing is written when a check found an error.
+
+```{r write}
+#| results: asis
+n_errors <- sum(findings$severity == "error")
+written <- tibble(table = character(), rows = integer(), columns = integer(), undocumented = integer())
+if (n_errors == 0) {
+  tables <- keep(tables, \(x) n_rows(x) > 0)
+  dict <- dictionary_for(specs, map(tables, colnames))
+  assert_documented(dict)
+  walk(names(tables), \(name) {
+    key <- TABLE_KEYS[[name]]
+    typed_table <- tables[[name]] |>
+      mutate(across(matches(INT_COLUMNS), as.integer)) |>
+      mutate(!!!set_names(map(intersect(DOUBLE_COLUMNS, colnames(tables[[name]])), \(v) sql(str_c("cast(", sql_name(v), " as double)"))),
+                          intersect(DOUBLE_COLUMNS, colnames(tables[[name]])))) |>
+      arrange(across(all_of(key))) |>
+      relocate(school_year, .after = last_col())
+    metadata <- metadata_for(name, flow, dict, specs)
+    kv <- str_c("{", str_c(names(metadata), ": ", sql_text(unlist(metadata)), collapse = ", "), "}")
+    target <- file.path(data_dir, str_c(name, ".parquet"))
+    unlink(target)
+    run("copy (", sql_render(typed_table), ") to ", sql_text(target), " (format parquet, compression zstd, kv_metadata ", kv, ")")
+  })
+  written <- tibble(
+    table = names(tables),
+    rows = map_int(names(tables), \(name) DBI::dbGetQuery(con, str_c("select count(*) from read_parquet(", sql_text(file.path(data_dir, str_c(name, ".parquet"))), ")"))[[1]]),
+    columns = map_int(tables, ncol),
+    undocumented = map_int(names(tables), \(name) sum(is.na(filter(dict, table == name)$description)))
+  )
+}
+kable(written, format.args = list(big.mark = ","))
+```
+
+```{r database}
+if (n_errors == 0) {
+  # the tables as views over the parquet files, named relative to the dataset folder (set `file_search_path` to open them anywhere)
+  old <- DBI::dbGetQuery(con, "select view_name from duckdb_views() where schema_name = 'main' and not internal")$view_name
+  walk(old, \(v) run("drop view if exists main.", sql_name(v)))
+  run("drop table if exists main.dictionary")
+  walk(names(tables), \(name) run("create view main.", sql_name(name), " as select * from read_parquet(", sql_text(str_c(name, ".parquet")), ")"))
+  # the convenience views and macros of the dataset (R/catalog.R)
+  views <- keep(CATALOG_VIEWS, \(view) all(view$needs %in% names(tables)))
+  macros <- keep(CATALOG_MACROS, \(macro) all(macro$needs %in% names(tables)))
+  iwalk(views, \(view, name) run("create view main.", sql_name(name), " as ", view$sql))
+  # the public flow's own tables beside the restricted ones, read from its folder (named relative to this one)
+  other <- list()
+  if (flow == "restricted" && nzchar(public_dir) && "results" %in% names(tables)) {
+    where <- fs::path_rel(public_dir, start = data_dir)
+    for (name in c("results", "source_files")) {
+      run("create view main.", sql_name(str_c("public_", name)), " as select * from read_parquet(", sql_text(file.path(where, str_c(name, ".parquet"))), ")")
+    }
+    run("create view main.all_results as select * from results union all by name select * from public_results")
+    other <- c("public_results", "public_source_files", "all_results")
+  }
+  base <- dict |>
+    arrange(table) |>   # alphabetical by table: decides whose wording a column shared by several tables gets
+    left_join(tibble(table = names(TABLE_KEYS), key = map_chr(TABLE_KEYS, \(k) str_c(k, collapse = ","))), by = "table")
+  inherited <- base |> distinct(column, .keep_all = TRUE) |> select(column, description) |> deframe()
+  table_rows <- imap(tables[sort(names(tables))], \(x, name) {
+    d <- filter(base, table == name)
+    object_rows(con, name, "table", flow, d$table_description[1], str_replace_all(d$key[1], ",", ", "),
+                str_c("select * from read_parquet('", name, ".parquet')"), set_names(d$description, d$column))
+  })
+  public_rows <- set_names(map(other, \(name) {
+    d <- filter(base, table == if (name == "all_results") "results" else str_remove(name, "^public_"))
+    text <- if (name == "all_results") {
+      "Both releases stacked: the rows of results (restricted) and of public_results, told apart by release. For comparing what the public files show with the unsuppressed figures."
+    } else d$table_description[1]
+    object_rows(con, name, if (name == "all_results") "view" else "table", if (name == "all_results") "both" else "public", text,
+                str_replace_all(d$key[1], ",", ", "), NA_character_,
+                if (name == "all_results") inherited else set_names(d$description, d$column))
+  }), other)
+  view_rows <- imap(views, \(view, name) object_rows(con, name, "view", flow, view$description, NA_character_, view$sql,
+                                                    c(inherited[setdiff(names(inherited), names(view$columns))], unlist(view$columns))))
+  rows <- c(table_rows, public_rows, view_rows)
+  dictionary <- bind_rows(
+    list_rbind(rows),
+    imap(macros, \(macro, name) tibble(name = macro$signature, kind = "macro", flow = NA_character_,
+                                       description = macro$description, definition = macro$sql)) |> list_rbind(),
+    tibble(name = "dictionary", kind = "table", flow = NA_character_, key = "name, column_name",
+           description = str_c("This table: every table, view and macro of the database (the rows with no column_name) and every column ",
+                               "of each, with its description. The raw tables are described in raw._columns."))
+  ) |>
+    select(name, kind, flow, description, key, definition, column_position, column_name, column_type, column_description)
+  dictionary <- bind_rows(dictionary, tibble(
+    name = "dictionary", kind = "table", flow = NA_character_, column_position = seq_along(DICTIONARY_COLUMNS),
+    column_name = names(DICTIONARY_COLUMNS), column_type = if_else(names(DICTIONARY_COLUMNS) == "column_position", "INTEGER", "VARCHAR"),
+    column_description = unname(DICTIONARY_COLUMNS)
+  ))
+  arrow::write_parquet(dictionary, file.path(data_dir, "dictionary.parquet"), compression = "zstd")
+  run("create view main.dictionary as select * from read_parquet('dictionary.parquet')")
+  iwalk(macros, \(macro, name) run("create or replace macro main.", macro$signature, " as ", macro$sql))
+  comment_catalog(con, dictionary)
+}
+```
+
+```{r close}
+DBI::dbDisconnect(con, shutdown = TRUE)
+unlink(file.path(data_dir, "_tmp"), recursive = TRUE)
+```
+
+## Verdict
+
+```{r verdict}
+errors <- filter(findings, severity == "error")
+warnings <- filter(findings, severity == "warning")
+verdict <- if (nrow(errors)) "ERRORS" else "OK"
+writeLines(c(verdict, flow), file.path(data_dir, "_status.txt"))
+arrow::write_parquet(findings, file.path(data_dir, "_findings.parquet"))
+```
+
+**`r verdict`**: `r nrow(errors)` error(s), `r nrow(warnings)` warning(s), `r nrow(written)` table(s) written to
+`r data_dir`. `r if (nrow(errors)) "Nothing was written: fix the errors above and render this document again."`

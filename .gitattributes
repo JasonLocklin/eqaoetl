@@ -1,0 +1,8 @@
+# Line endings are LF in the repository and in the working copy, on Windows too: the same bytes everywhere.
+* text=auto eol=lf
+*.zip binary
+*.gz binary
+*.parquet binary
+*.duckdb binary
+*.png binary
+*.pdf binary

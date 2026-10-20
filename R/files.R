@@ -1,0 +1,231 @@
+# Source files: find every EQAO file in a folder, say what each one is from its name (through the specs), choose
+# the files of one flow, and read each as text. Nothing is tidied here, and a file that cannot be explained is
+# reported, never skipped silently.
+#   public      reads suppressed files only (release digit 1); it never opens an unsuppressed file.
+#   restricted  reads unsuppressed files only (release digit 0), and reports one that holds a suppression token.
+# It also holds the check that every kind of file read in one school year was read in the others.
+# Needs match_files(), ignored_files() and file_rule() from spec.R, finding() from lint.R, and the tidyverse.
+
+# The tokens EQAO writes in place of a suppressed number, in English and French. An unsuppressed file has none.
+SUPPRESSION_TOKENS <- c("N/R", "S. R.")
+
+# ---- classification (by name only) -------------------------------------------------------------
+
+# The spring year in a file name (G9_2025_... -> 2025); NA when the name has none.
+spec_year_of <- function(file_name) as.integer(str_match(file_name, "^[A-Za-z0-9]+_(\\d{4})_")[, 2])
+
+# The specs as a list named by one of their keys: "school_year" ("2024-2025") or "file_year" ("2025").
+specs_by <- function(specs, key) set_names(specs, map_chr(specs, \(spec) as.character(spec[[key]])))
+
+# `specs`: list of loaded specs. One row per distinct file name with its `action`: "load" (with the id,
+# assessment, product, release and embargo tag of its file rule), "ignored", or "error" (with the `problem`).
+classify_files <- function(file_names, specs) {
+  # An empty data folder still gives the classification columns.
+  if (!length(file_names)) {
+    return(tibble(
+      file_name = character(), file_year = integer(), action = character(), problem = character(),
+      id = character(), assessment = character(), product = character(), release = character(),
+      embargoed = logical()
+    ))
+  }
+  by_year <- specs_by(specs, "file_year")
+  tibble(file_name = sort(unique(file_names))) |>
+    mutate(
+      file_year = spec_year_of(file_name),
+      result = map2(file_name, file_year, \(name, year) classify_one(name, by_year[[as.character(year)]], specs))
+    ) |>
+    unnest(result)
+}
+
+# One file name -> one row of classify_files(). `spec`: the spec of the year in the name, NULL when there is
+# none. `specs`: all specs, so that a file with no year in its name (a board's own derived student file) can
+# still be ignored by the ignore rule of any spec.
+classify_one <- function(file_name, spec, specs = list()) {
+  not_loaded <- \(action, problem) {
+    tibble(
+      action = action, problem = problem, id = NA_character_, assessment = NA_character_,
+      product = NA_character_, release = NA_character_, embargoed = NA
+    )
+  }
+  fail <- \(why) not_loaded("error", why)
+  ignored <- \() not_loaded("ignored", NA_character_)
+  ignored_by <- \(one_spec) length(ignored_files(file_name, one_spec)) > 0
+
+  if (is.null(spec)) {
+    if (!is.na(spec_year_of(file_name))) return(fail("no spec for the year in the file name"))
+    if (any(map_lgl(specs, ignored_by))) return(ignored())
+    return(fail("matches no file rule and no ignore rule (no school year in the name)"))
+  }
+  if (ignored_by(spec)) return(ignored())
+  matched <- match_files(file_name, spec)
+  if (nrow(matched) > 1) {
+    return(fail(str_c("matched by several rules: ", str_c(matched$id, collapse = ", "))))
+  }
+  if (nrow(matched) == 0) {
+    is_french <- str_detect(file_name, "(?i)_[BP][01]F")
+    return(fail(
+      if (is_french) {
+        "French-language file (the spec accepts English files only)"
+      } else {
+        "matches no file rule and no ignore rule"
+      }
+    ))
+  }
+  if (is.na(matched$release)) return(fail("the release (suppressed or not) cannot be read from the name"))
+  tibble(
+    action = "load", problem = NA_character_, id = matched$id, assessment = matched$assessment,
+    product = matched$product, release = matched$release, embargoed = matched$embargoed
+  )
+}
+
+# The suppression digit of the file names each flow reads.
+flow_release <- c(public = "1", restricted = "0")
+
+# `classified`: from classify_files(). Returns its loadable rows with `skip`: NA for a file this flow reads,
+# otherwise the reason it does not. An embargoed file is read only when no final file of that name exists.
+select_for_flow <- function(classified, flow) {
+  stopifnot(flow %in% names(flow_release))
+  loadable <- classified |>
+    filter(action == "load") |>
+    mutate(suppression = str_sub(release, -1))
+  finals <- loadable$file_name[!loadable$embargoed]
+  # File rules ignore case, so the embargo tag and the final's name are compared without regard to case too.
+  final_name <- str_remove(loadable$file_name, regex("_Embargoed", ignore_case = TRUE))
+  has_final <- str_to_lower(final_name) %in% str_to_lower(finals)
+  loadable |>
+    mutate(skip = case_when(
+      suppression != flow_release[[flow]] ~ "other flow",
+      embargoed & has_final ~ "a final file of the same name exists",
+      .default = NA_character_
+    ))
+}
+
+# ---- reading -----------------------------------------------------------------------------------
+
+# The uncompressed bytes of one .csv.gz file (`member` is not needed: one file, one CSV). The only place bytes are
+# read, so tests can watch it.
+read_file_bytes <- function(path, member = NULL) {
+  con <- gzfile(path, "rb")
+  on.exit(close(con))
+  chunks <- list()
+  repeat {
+    bytes <- readBin(con, "raw", 64 * 1024^2)
+    if (!length(bytes)) break
+    chunks[[length(chunks) + 1]] <- bytes
+  }
+  do.call(c, chunks) %||% raw()
+}
+
+# Bytes -> list(text, encoding). The encoding is found from the content, never assumed: a byte-order mark,
+# else valid UTF-8, else Windows-1252.
+decode_text <- function(bytes) {
+  bom <- length(bytes) >= 3 && all(bytes[1:3] == as.raw(c(0xef, 0xbb, 0xbf)))
+  if (bom) bytes <- bytes[-(1:3)]
+  text <- rawToChar(bytes)
+  if (validUTF8(text)) return(list(text = text, encoding = if (bom) "utf-8-bom" else "utf-8"))
+  text <- iconv(text, "CP1252", "UTF-8")
+  if (is.na(text)) stop("bytes are neither UTF-8 nor Windows-1252", call. = FALSE)
+  list(text = text, encoding = "cp1252")
+}
+
+# CSV text -> a tibble of character columns, exactly as written: no type guessing, no NA conversion, no
+# trimming, and repeated header names kept (the spec resolves them afterwards).
+parse_text <- function(text) {
+  # Blank lines after the last row (an export's trailing newlines) are not rows; a blank line anywhere else still is.
+  text <- str_replace(text, "(\r?\n)+$", "\n")
+  read_csv(
+    I(text),
+    col_types = cols(.default = col_character()),
+    na = character(),
+    trim_ws = FALSE,
+    name_repair = "minimal",
+    skip_empty_rows = FALSE,
+    progress = FALSE
+  )
+}
+
+# ---- the plan of a run ------------------------------------------------------------------------
+
+# The school year of the spec that covers a file name. Stops unless exactly one spec does.
+spec_year_for <- function(file_name, specs) {
+  spec <- keep(specs, \(s) s$file_year == spec_year_of(file_name))
+  if (length(spec) != 1) stop("no single spec for ", file_name, call. = FALSE)
+  spec[[1]]$school_year
+}
+
+# Checks on the plan of a run. Each returns findings in the shape of the linter's (severity, check, where, message):
+#   severity "error"    the output cannot be trusted
+#   severity "warning"  look at it before using the data (a file read in other years is absent)
+
+# A file whose published values are almost all "no number" is probably empty or misread. The threshold is a
+# guess, not an EQAO rule: tune it on real data.
+MAX_NO_VALUE_SHARE <- 0.95
+
+# The release digit in a file name: G9_2025_B0E67059.csv -> "0". NA when the name has no release tag.
+# The letter after it is E (English) or 1, which the 2021-2022 and some 2022-2023 names carry in its place.
+name_release <- function(file_name) str_match(file_name, "(?i)_[BP]([01])[E1]")[, 2]
+
+# FALSE for a file rule that cannot hold a file of release `digit`: its pattern names the one release digit it
+# reads (`(?<suppression>1)`), as the rules do that tell the suppressed variant of a file from the unsuppressed.
+# Such a rule is not expected in the other flow, where its sibling rule reads the file.
+rule_reads_release <- function(rule, spec, digit) {
+  named <- str_match(file_regex(rule, spec), "\\(\\?<suppression>([01])\\)")[, 2]
+  is.na(named) || is.na(digit) || named == digit
+}
+
+# 1. A file rule read in one year should be read in every other year whose spec has that rule. A missing file
+# is a warning; a year with no file at all of an assessment is an error. A school year with no file at all
+# between two years that were read is a warning too.
+# `read`: only its `files` (file_name, id) is used, so the plan of a run can be checked before any file is read.
+check_files_found <- function(read, specs) {
+  by_year <- specs_by(specs, "file_year")
+  assessment_of <- \(year, id) pluck(file_rule(by_year[[year]], id), "assessment")
+  found <- read$files |>
+    transmute(file_year = as.character(spec_year_of(file_name)), id)
+  # the release the flow reads, from the names read (NA when they are of both, as in a test of the check alone)
+  digit <- unique(na.omit(name_release(read$files$file_name)))
+  digit <- if (length(digit) == 1) digit else NA_character_
+  missing <- found |>
+    distinct(id) |>
+    crossing(file_year = unique(found$file_year)) |>
+    filter(map2_lgl(id, file_year, \(id, year) !is.null(assessment_of(year, id)))) |>
+    # not a rule that reads the other release only
+    filter(map2_lgl(id, file_year, \(id, year) rule_reads_release(file_rule(by_year[[year]], id), by_year[[year]], digit))) |>
+    anti_join(found, by = c("id", "file_year")) |>
+    mutate(assessment = map2_chr(file_year, id, assessment_of))
+  read_years <- as.integer(unique(found$file_year))
+  skipped_years <- if (length(read_years)) {
+    spec_years <- as.integer(names(by_year))
+    setdiff(spec_years[spec_years > min(read_years) & spec_years < max(read_years)], read_years)
+  } else {
+    integer()
+  }
+  skipped <- finding(
+    rep("warning", length(skipped_years)), rep("files_found", length(skipped_years)), as.character(skipped_years),
+    rep("no file of this school year was read, though earlier and later years have files", length(skipped_years))
+  )
+  if (!nrow(missing)) return(skipped)
+  present <- found |>
+    mutate(assessment = map2_chr(file_year, id, assessment_of)) |>
+    distinct(file_year, assessment)
+  holes <- missing |>
+    # `whole`: the year has no file of the assessment at all
+    mutate(whole = !paste(file_year, assessment) %in% paste(present$file_year, present$assessment)) |>
+    summarise(
+      ids = str_c(id, collapse = ", "),
+      n = n(),
+      whole = first(whole),
+      .by = c(file_year, assessment)
+    ) |>
+    transmute(
+      severity = if_else(whole, "error", "warning"),
+      check = "files_found",
+      where = str_c(file_year, " ", assessment),
+      message = if_else(
+        whole,
+        str_c("no file of this assessment was read, but other years have ", n, " (", ids, ")"),
+        str_c(n, " file(s) read in other years are missing: ", ids)
+      )
+    )
+  bind_rows(skipped, holes)
+}
