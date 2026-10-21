@@ -199,6 +199,9 @@ For each file the flow reads: decode it (a byte-order mark, else UTF-8, else Win
 parse and the header against the spec, and write `raw/<name>.parquet`.
 
 ```{r convert}
+# The raw files are rarely read: the strongest zstd level, and no column statistics (they only speed up filtered reads).
+write_raw_parquet <- function(x, path) arrow::write_parquet(x, path, compression = "zstd", compression_level = 19, write_statistics = FALSE)
+
 duplicates_of <- function(header, spec, id) tryCatch(duplicate_plan(header, spec, id), error = \(e) e)
 by_year_spec <- specs_by(specs, "school_year")
 
@@ -265,7 +268,7 @@ convert_one <- function(row) {
   names(data) <- column
   target <- file.path(raw_dir, str_c(str_remove(name, "(?i)\\.csv$"), ".parquet"))
   metadata <- list(eqao_file = name, eqao_sha256 = row$sha256, eqao_encoding = decoded$encoding, eqao_source = row$sources)
-  arrow::write_parquet(arrow::arrow_table(data)$ReplaceSchemaMetadata(metadata), target, compression = "zstd")
+  write_raw_parquet(arrow::arrow_table(data)$ReplaceSchemaMetadata(metadata), target)
   list(
     problems = bind_rows(problems),
     file = tibble(
@@ -357,9 +360,9 @@ if (nrow(findings)) {
 
 ```{r write}
 # the tables that describe the raw files, as parquet like the files themselves
-arrow::write_parquet(files_read, file.path(raw_dir, "_files.parquet"), compression = "zstd")
-arrow::write_parquet(inventory, file.path(raw_dir, "_inventory.parquet"), compression = "zstd")
-arrow::write_parquet(columns_read, file.path(raw_dir, "_columns.parquet"), compression = "zstd")
+write_raw_parquet(files_read, file.path(raw_dir, "_files.parquet"))
+write_raw_parquet(inventory, file.path(raw_dir, "_inventory.parquet"))
+write_raw_parquet(columns_read, file.path(raw_dir, "_columns.parquet"))
 
 db_file <- file.path(data_dir, "eqao.duckdb")
 unlink(c(db_file, str_c(db_file, ".wal")))

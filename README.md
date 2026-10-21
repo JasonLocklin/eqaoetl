@@ -11,7 +11,7 @@ Nothing is changed in the files EQAO sent, and nothing is written when a check f
 2. **Copy the EQAO files** into `data_raw/`, as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (`data_raw/README.md`).
 3. **Run everything**: `Rscript 00_run.R`. It installs the R packages that are missing, checks the computer and the file names in `data_raw/` (`tests/testthat/`; a failure says
    what to fix, and a file name that no spec recognises is listed: `spec/README.md` says how to add a rule for it), then builds the public dataset and the restricted one:
-   `01_raw.qmd` and `02_tidy.qmd` for each. `Rscript 00_run.R restricted` builds one flow; add `--memory=3GB` on a machine with less than 8 GB (the default limit is 6 GB).
+   `01_raw.qmd` and `02_tidy.qmd` for each. `Rscript 00_run.R restricted` builds one flow.
    Allow 10 to 20 minutes for both flows on a full set of school years, and keep the computer awake.
    To render one document yourself: `quarto render 02_tidy.qmd -P flow:public`.
 4. **Read the Verdict** at the end of each report, in `reports/` (`public_01_raw.html`, `public_02_tidy.html`, `restricted_01_raw.html`, `restricted_02_tidy.html`; the minutes
@@ -38,7 +38,7 @@ The findings are also stored in `data_clean/<flow>/raw/_findings.parquet` and `d
 | `there is no package called ...` | An R package is missing | `Rscript 00_run.R` installs the missing packages |
 | A file is "matched by no file rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
 | "no spec for the year in the file name" | A new school year | Copy last year's spec, `spec/README.md`, "Updating for a new school year". |
-| `02_tidy.qmd` runs out of memory | Not enough RAM | Add `-P memory:3GB` (DuckDB spills the rest to `data_clean/<flow>/_tmp`; keep free disk space). |
+| `02_tidy.qmd` runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `data_clean/<flow>/_tmp`; keep free disk space. |
 | "holds files this document did not write" | Something else is in `data_clean/<flow>/raw/` | Move it away; that folder is rebuilt from scratch every time. |
 | Anything else | | Keep the reports (`reports/`) and the terminal output, and send them with `Rscript -e "sessionInfo()"`. Do not send the data. |
 
@@ -78,6 +78,9 @@ Build `public` first when you want both: `02_tidy.qmd` of the restricted flow th
 data_clean/restricted/
   <table>.parquet        the tidy tables: results, students, student_results, student_answers, student_missing, source_files,
                          source_dictionary, label_codes; and dictionary.parquet describing every table, view, column and macro
+  <view>.parquet         the convenience views as files (results_current, board_results, numbers, schools, boards, coverage,
+                         student_current_results, all_results), so arrow and Power BI need not open eqao.duckdb;
+                         stage 2 option `-P view_files:false` leaves them out
   eqao.duckdb            views only: main.<table> over those files, convenience views and macros, raw.<file> over raw/
   raw/<name>.parquet     one parquet file per CSV: the same name, the same cells (all text), the same columns
   raw/_files, _columns, _inventory, _findings   what stage 1 found: files, columns (header as written and what the spec makes of it)
@@ -85,7 +88,7 @@ data_clean/restricted/
 ```
 
 One table: read `<table>.parquet` (arrow, pandas, DuckDB). Several, or the raw files too: open `eqao.duckdb` read-only, from the dataset
-folder, or run `SET file_search_path = '<the folder>'` first. The database holds no data: delete it and the parquet files are all there is.
+folder, or run `SET file_search_path = '<the folder>'` first. The database holds no data: delete it and the parquet files are all there is (the macros are the one thing only the database has).
 The student tables exist in the restricted flow only. Every table and column is described in `dictionary.parquet` and in the parquet file
 metadata, so the data documents itself.
 

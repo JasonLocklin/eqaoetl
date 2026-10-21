@@ -16,7 +16,7 @@ params:
   data: ""
   spec: "spec"
   public: ""
-  memory: "6GB"
+  view_files: true
 ---
 
 ```{r configuration}
@@ -28,6 +28,9 @@ params:
 # `spec`: the same spec folder stage 1 used.
 # `public`: for a restricted dataset, the folder of a finished public dataset to show beside it (views `public_results`,
 #   `public_source_files` and `all_results`, for comparing what the suppressed files show with the unsuppressed figures).
+# `view_files`: also write each convenience view of the database (results_current, numbers, schools, ... and all_results) as
+#   `<view>.parquet`, with its description in the file's metadata, so arrow or Power BI need not open `eqao.duckdb`. TRUE by default;
+#   FALSE writes no such file and removes the ones an earlier run wrote.
 #   Empty means data_clean/public, when stage 2 has finished there.
 # Relative paths are relative to this document's folder.
 flow <- params$flow
@@ -66,7 +69,6 @@ run <- \(...) invisible(DBI::dbExecute(con, str_c(...)))
 sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
 sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 run("set file_search_path = ", sql_text(data_dir))
-run("set memory_limit = ", sql_text(params$memory))
 run("set temp_directory = ", sql_text(file.path(data_dir, "_tmp")))
 run("set preserve_insertion_order = false")   # no step depends on the order of rows; sorting is explicit where it matters
 # every problem found is a row here; the verdict at the end counts the errors, and nothing is written when there is one
@@ -627,7 +629,8 @@ if (nrow(findings)) kable(findings |> mutate(across(everything(), as.character))
 
 Each table is written as one unpartitioned parquet file `<table>.parquet`, sorted by its key (`school_year` is the last column), with its description and the
 description of every column in the file's metadata. `eqao.duckdb` gets a view of each in schema `main`, the convenience views
-of the dataset's catalog, and a `dictionary`. Nothing is written when a check found an error.
+of the dataset's catalog, and a `dictionary`. Unless `view_files` is FALSE, each convenience view is also written as `<view>.parquet`.
+Nothing is written when a check found an error.
 
 ```{r write}
 #| results: asis
@@ -721,6 +724,23 @@ if (n_errors == 0) {
   run("create view main.dictionary as select * from read_parquet('dictionary.parquet')")
   iwalk(macros, \(macro, name) run("create or replace macro main.", macro$signature, " as ", macro$sql))
   comment_catalog(con, dictionary)
+  # the views as parquet files too, for readers that do not open the database (a view's file is a copy made by this run)
+  view_names <- c(names(CATALOG_VIEWS), "all_results")
+  unlink(file.path(data_dir, str_c(view_names, ".parquet")))
+  if (isTRUE(params$view_files)) {
+    walk(intersect(view_names, filter(dictionary, kind == "view")$name), \(name) {
+      d <- filter(dictionary, name == !!name)
+      columns <- filter(d, !is.na(column_name))
+      metadata <- list(
+        eqao_schema_version = SCHEMA_VERSION, eqao_table = name, eqao_flow = filter(d, is.na(column_name))$flow,
+        eqao_description = filter(d, is.na(column_name))$description,
+        eqao_dictionary = jsonlite::toJSON(set_names(as.list(coalesce(columns$column_description, "")), columns$column_name), auto_unbox = TRUE)
+      )
+      kv <- str_c("{", str_c(names(metadata), ": ", sql_text(unlist(metadata)), collapse = ", "), "}")
+      run("copy (select * from main.", sql_name(name), ") to ", sql_text(file.path(data_dir, str_c(name, ".parquet"))),
+          " (format parquet, compression zstd, kv_metadata ", kv, ")")
+    })
+  }
 }
 ```
 

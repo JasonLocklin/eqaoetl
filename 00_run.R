@@ -2,13 +2,11 @@
 # Build the dataset: check the computer and the files, render the four reports, keep them, time them.
 #   Rscript 00_run.R                     both flows: public, then restricted
 #   Rscript 00_run.R restricted          one flow
-#   Rscript 00_run.R public --memory=3GB   a smaller DuckDB memory limit for 02_tidy.qmd (default 6GB)
 # Run it from this folder. It installs the R packages that are missing (pak), runs tests/testthat/ (the computer, then the names in data_raw/),
 # and renders, per flow, 01_raw.qmd then 02_tidy.qmd. The reports are moved to reports/<flow>_01_raw.html and reports/<flow>_02_tidy.html;
 # the verdicts and minutes of the run are in reports/run_summary.csv. Stops at the first failed check or Verdict other than OK.
 
 args <- commandArgs(trailingOnly = TRUE)
-memory <- sub("^--memory=", "", grep("^--memory=", args, value = TRUE))
 flows <- setdiff(args, grep("^--", args, value = TRUE))
 if (!length(flows)) flows <- c("public", "restricted")
 stopifnot("flows are 'public' and 'restricted'" = all(flows %in% c("public", "restricted")))
@@ -49,7 +47,7 @@ for (flow in flows) {
   raw_verdict <- first_line(file.path("data_clean", flow, "raw"))
   summary_rows[[length(summary_rows) + 1]] <- data.frame(flow, document = "01_raw.qmd", verdict = raw_verdict, minutes = round(raw_minutes, 1))
   if (raw_verdict != "OK") break
-  tidy_minutes <- render("02_tidy.qmd", flow, if (length(memory)) c("-P", paste0("memory:", memory)))
+  tidy_minutes <- render("02_tidy.qmd", flow)
   tidy_verdict <- first_line(file.path("data_clean", flow))
   summary_rows[[length(summary_rows) + 1]] <- data.frame(flow, document = "02_tidy.qmd", verdict = tidy_verdict, minutes = round(tidy_minutes, 1))
   if (tidy_verdict != "OK") break

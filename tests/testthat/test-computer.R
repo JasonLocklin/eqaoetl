@@ -31,7 +31,7 @@ test_that("there is room and memory", {
   }
   memory <- memory_gb()
   if (is.na(memory) || memory < MIN_MEMORY_GB) {
-    warning(sprintf("memory is %s GB; 02_tidy.qmd limits DuckDB to 6 GB by default (-P memory:3GB lowers it)", format(memory)))
+    warning(sprintf("memory is %s GB; keep at least %d GB for 02_tidy.qmd", format(memory), MIN_MEMORY_GB))
   }
   succeed()
 })
