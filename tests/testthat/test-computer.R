@@ -31,14 +31,15 @@ test_that("there is room and memory", {
   }
   memory <- memory_gb()
   if (is.na(memory) || memory < MIN_MEMORY_GB) {
-    warning(sprintf("memory is %s GB; keep at least %d GB for 02_tidy.qmd", format(memory), MIN_MEMORY_GB))
+    warning(sprintf("memory is %s GB; keep at least %d GB for the tidy document", format(memory), MIN_MEMORY_GB))
   }
   succeed()
 })
 
-test_that("data_clean/ can be written", {
-  dir.create(file.path(root, "data_clean"), showWarnings = FALSE)
-  probe <- file.path(root, "data_clean", ".write_test")
+test_that("the dataset folder (EQAO_DATA, else data_clean/) can be written", {
+  folder <- Sys.getenv("EQAO_DATA", file.path(root, "data_clean"))
+  dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+  probe <- file.path(folder, ".write_test")
   expect_true(file.create(probe))
   file.remove(probe)
 })

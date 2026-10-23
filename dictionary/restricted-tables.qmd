@@ -1,0 +1,17 @@
+---
+title: "Restricted: tables"
+---
+
+The tables of the **restricted** dataset, built from the unsuppressed files and the student-level files. It holds student data: do not share it. Each table is one parquet file; its columns are listed with their type letter (see the [overview](../index.qmd#column-types)).
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+```{r}
+#| label: objects
+#| results: asis
+show_flow("restricted", "table")
+```

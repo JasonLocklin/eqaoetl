@@ -1,6 +1,6 @@
 # Tables: what the tidy tables are called and how they are keyed, the tables that describe the spec itself
 # (`source_dictionary`, `label_codes`), and the dictionary of every column that is written into each parquet file.
-# 02_tidy.qmd builds the data tables in DuckDB with dbplyr; the names, keys, column order and descriptions come from here,
+# _02_tidy.qmd builds the data tables in DuckDB with dbplyr; the names, keys, column order and descriptions come from here,
 # so that the document and the dictionary cannot disagree.
 # Needs expand_columns(), file_id_columns(), output_name() and def_field() from spec.R, student_required() from
 # lint.R, and the tidyverse.

@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Lint one year's spec before running the documents. Usage, from the top folder (the one with 01_raw.qmd):
+# Lint one year's spec before running the documents. Usage, from the top folder (the one with _quarto.yml):
 #   Rscript spec/lint_spec.R spec/2025-2026.yaml [spec/2024-2025.yaml]
 # The second spec is optional: with it, the differences from that (previous) year are printed as notes.
 # Exit status 1 if any error is found.

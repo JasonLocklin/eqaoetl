@@ -1,0 +1,57 @@
+---
+title: "Using the dictionary in R"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+`R/dictionary.R` reads `dictionary.parquet` of a dataset folder into nested lists. It takes the place of the dataset from the
+environment variable `EQAO_DATA`, so there is no path to type. Set it once in `~/.Renviron` (`usethis::edit_r_environ()` opens the file):
+
+```
+EQAO_DATA=D:/eqao/data_clean
+```
+
+The folder holds `restricted/` and `public/`, the two datasets the stage documents write.
+
+## The dictionary as a list
+
+```{r}
+#| label: use-list
+#| echo: true
+#| eval: false
+source("R/dictionary.R")
+dict <- eqao_dictionary()          # "restricted"; eqao_dictionary("public") for the other
+
+names(dict)                        # every table and view
+names(dict$results)                # the columns of results
+dict$results$percent               # what the column percent is
+attr(dict$results$percent, "type") # and its type letter: "d"
+attr(dict$results, "description")  # what the table is
+```
+
+In RStudio, typing `dict$results$` lists the columns to pick from.
+
+## The dictionary as a table
+
+```{r}
+#| label: use-table
+#| echo: true
+#| eval: false
+dictionary <- arrow::read_parquet(file.path(Sys.getenv("EQAO_DATA"), "restricted", "dictionary.parquet"))
+dictionary |> dplyr::filter(name == "results", !is.na(column_name))
+```
+
+## From DuckDB
+
+```{r}
+#| label: use-duckdb
+#| echo: true
+#| eval: false
+con <- eqao_connect("restricted")                       # read-only, with the views pointed at their parquet files
+dplyr::tbl(con, "dictionary") |> dplyr::filter(name == "results", !is.na(column_name)) |> dplyr::collect()
+DBI::dbGetQuery(con, "from columns_of('results')")     # the macro: the columns of one table or view
+```

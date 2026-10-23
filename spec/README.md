@@ -1,6 +1,6 @@
 # Reading and updating a school-year spec
 
-Each file `spec/<school_year>.yaml` tells `01_raw.qmd` and `02_tidy.qmd` how to read that year's EQAO files. The definitions of the tidy dataset
+Each file `spec/<school_year>.yaml` tells the build documents (`_01_raw.qmd`, `_02_tidy.qmd`) how to read that year's EQAO files. The definitions of the tidy dataset
 that do not change from year to year (statistics, subgroups, the data dictionary) are in `tidy.yaml`; a year's spec does not
 repeat them.
 
@@ -38,12 +38,12 @@ tbl(con, "source_dictionary") |>
   select(source_column, eqao_text, indicator, subject, category, stat)
 ```
 
-`docs/dictionary.qmd` shows the same, with the changes between years.
+The dictionary pages of the site (`index.qmd`, `dictionary/`) show the same, with the changes between years.
 
 ## Updating for a new school year
 
 1. Copy last year's file to `spec/<new school year>.yaml`. Change `school_year` and `file_year`.
-2. Run `Rscript spec/lint_spec.R spec/<new>.yaml spec/<last>.yaml` from the top folder (the one with `01_raw.qmd`). It lists what does not fit the new year's files; the second argument adds notes
+2. Run `Rscript spec/lint_spec.R spec/<new>.yaml spec/<last>.yaml` from the top folder (the one with `_quarto.yml`). It lists what does not fit the new year's files; the second argument adds notes
    on what differs from last year.
 3. Edit only what EQAO changed: a file pattern, a column or a family, a new code in a label set. A column EQAO renamed maps to the same
    output name as before. A code with no label stops the document, which is what you want.

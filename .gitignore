@@ -13,8 +13,6 @@
 /*.html
 /docs/*.html
 /docs/*.md
-/01_raw.md
-/02_tidy.md
 .Rhistory
 .RData
 .Rproj.user/
@@ -24,4 +22,4 @@
 *.duckdb
 
 /.quarto/
-/reports/
+/_site/

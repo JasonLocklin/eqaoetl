@@ -1,0 +1,71 @@
+---
+title: "Build"
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(dplyr)
+library(stringr)
+source("R/build.R")
+verdicts <- build_verdicts()
+```
+
+This page is the log of the build. `quarto render` in the project folder checks the computer, then renders four documents in this order, and then
+the rest of the site, which reads what they wrote. Each document ends with a **Verdict**; read the four reports as the audit of the run.
+Nothing is changed in the files EQAO sent, and nothing is written when a check fails.
+
+| Step | Document | What it does |
+|:--|:--|:--|
+| 1 | [Public, stage 1](01_raw_public.qmd) | every suppressed CSV as a parquet file of the same cells, and a report of what was found |
+| 2 | [Public, stage 2](02_tidy_public.qmd) | names and values made readable, the tidy tables, the checks, the database |
+| 3 | [Restricted, stage 1](01_raw_restricted.qmd) | the same for the unsuppressed files and the student-level files |
+| 4 | [Restricted, stage 2](02_tidy_restricted.qmd) | the same, and the public dataset shown beside it |
+
+## Verdicts
+
+```{r}
+#| label: verdicts
+#| results: asis
+verdicts |>
+  mutate(
+    document = str_c("[", str_remove(document, "\\.qmd$"), "](", document, ")"),
+    verdict = if_else(verdict == "OK", "**OK**", str_c("**", verdict, "**")),
+    minutes = if_else(is.na(minutes), "", format(minutes))
+  ) |>
+  select(document, flow, verdict, errors, warnings, minutes) |>
+  knitr::kable(format = "pipe", align = "llrrrr") |>
+  cat(sep = "\n")
+```
+
+```{r}
+#| label: overall
+#| results: asis
+if (build_ok(verdicts)) {
+  cat("\n**All four documents ended OK** in ", format(sum(verdicts$minutes)), " minutes. The datasets are in `", normalizePath(eqao_data(), mustWork = FALSE), "`.\n", sep = "")
+} else {
+  cat("\n::: {.callout-important}\n## Not OK\nRead the report of each document that is not OK (the Verdict at its end lists the errors). Fix the cause, the spec or the file, and render again.\n:::\n")
+}
+```
+
+| Verdict | Meaning | What to do |
+|:--|:--|:--|
+| **OK** | No check found an error. | Read the warnings in the section above the Verdict: each says which file and what to look at. |
+| **ERRORS** | A check found something that makes the data untrustworthy. | The next stage refuses to start after stage 1 ERRORS, and nothing is written after a stage 2 ERRORS. Every error is listed in the report with its file and a message. |
+| **NOT RUN** | The document did not reach its Verdict. | The render stopped with a message (`NOTHING WAS BUILT ...`) that says what to do. |
+
+The findings of each document are also stored in `<EQAO_DATA>/<flow>/raw/_findings.parquet` and `<EQAO_DATA>/<flow>/_findings.parquet`.
+
+## Checks that ran first
+
+Before any document starts, the render runs these checks of the computer and of the file names in `data_raw/`; a failed check stops the build with a message that says what to fix.
+
+```{r}
+#| label: checks
+#| results: asis
+checks <- testthat::test_dir("tests/testthat", reporter = "silent", stop_on_failure = FALSE) |> as.data.frame()
+checks |>
+  transmute(file = str_remove_all(file, "^test-|\\.R$"), check = test, result = if_else(failed + as.integer(error) > 0, "**failed**", if_else(skipped, "skipped", "passed")), warnings = warning) |>
+  knitr::kable(format = "pipe", align = "lllr") |>
+  cat(sep = "\n")
+```

@@ -1,0 +1,31 @@
+/*-- scss:defaults --*/
+$tcdsb-red: #951B1E;
+$tcdsb-red-light: #FBEFEF;
+$primary: $tcdsb-red;
+$link-color: $tcdsb-red;
+$navbar-bg: $tcdsb-red;
+$navbar-fg: #ffffff;
+$font-family-sans-serif: "Century Gothic", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+$table-striped-bg: $tcdsb-red-light;
+
+/*-- scss:rules --*/
+// the header of the page
+.navbar { border-bottom: 4px solid #FFE3A6; }
+.navbar-brand, .navbar .nav-link { color: #ffffff !important; }
+.navbar .nav-link:hover { text-decoration: underline; }
+h1.title { color: $tcdsb-red; border-bottom: 2px solid #FFE3A6; padding-bottom: .25em; }
+h2 { color: $tcdsb-red; }
+
+// the tables: a red header, light stripes
+table { font-size: .9rem; }
+table thead tr, table > thead > tr > th {
+  background-color: $tcdsb-red;
+  color: #ffffff;
+  border-bottom: none;
+}
+table > tbody > tr:nth-child(odd) > * { background-color: #ffffff; }
+table > tbody > tr:nth-child(even) > * { background-color: $tcdsb-red-light; }
+table td code, table th code { white-space: nowrap; }
+
+// the sidebar
+.sidebar-navigation .sidebar-item-section > a { color: $tcdsb-red; font-weight: bold; }

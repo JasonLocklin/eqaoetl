@@ -1,48 +1,25 @@
----
-title: "Stage 2: raw EQAO tables to tidy data"
-date: now
-date-format: "YYYY-MM-DD HH:mm"
-format:
-  html:
-    toc: true
-    embed-resources: true
-  gfm: default
-execute:
-  echo: false
-  warning: false
-  message: false
-params:
-  flow: restricted
-  data: ""
-  spec: "spec"
-  public: ""
-  view_files: true
----
-
 ```{r configuration}
 #| echo: true
 
 # `flow`: the flow stage 1 was run for, "restricted" or "public".
-# `data`: the dataset folder stage 1 (`01_raw.qmd`) wrote: `raw/` and `eqao.duckdb`; empty means data_clean/<flow>. This document
-#   adds the tidy tables `<data>/<table>.parquet` and, in `eqao.duckdb`, a view of each in schema `main`.
+# The dataset folder stage 1 (the raw document of this flow) wrote is `<EQAO_DATA>/<flow>`: `raw/` and `eqao.duckdb`. EQAO_DATA is an environment variable
+#   (Sys.getenv); when it is not set, the folder is data_clean/ beside this document. This document adds the tidy tables
+#   `<dataset folder>/<table>.parquet` and, in `eqao.duckdb`, a view of each in schema `main`.
 # `spec`: the same spec folder stage 1 used.
-# `public`: for a restricted dataset, the folder of a finished public dataset to show beside it (views `public_results`,
-#   `public_source_files` and `all_results`, for comparing what the suppressed files show with the unsuppressed figures).
+# A restricted dataset shows a finished public dataset beside it, `<EQAO_DATA>/public`, when stage 2 has finished there (views
+#   `public_results`, `public_source_files` and `all_results`, for comparing what the suppressed files show with the unsuppressed figures).
 # `view_files`: also write each convenience view of the database (results_current, numbers, schools, ... and all_results) as
 #   `<view>.parquet`, with its description in the file's metadata, so arrow or Power BI need not open `eqao.duckdb`. TRUE by default;
 #   FALSE writes no such file and removes the ones an earlier run wrote.
-#   Empty means data_clean/public, when stage 2 has finished there.
 # Relative paths are relative to this document's folder.
+started <- Sys.time()
 flow <- params$flow
-data_dir <- normalizePath(if (nzchar(params$data)) params$data else file.path("data_clean", flow))
+data_root <- Sys.getenv("EQAO_DATA", "data_clean")
+data_dir <- normalizePath(file.path(data_root, flow))
 spec_dir <- params$spec
 public_dir <- ""
-if (nzchar(params$public)) {
-  stopifnot("`public` is not a finished public dataset (no _status.txt): render both documents with flow:public first" =
-              file.exists(file.path(params$public, "_status.txt")))
-  public_dir <- normalizePath(params$public)
-} else if (flow == "restricted" && file.exists(file.path("data_clean", "public", "_status.txt"))) {
-  public_dir <- normalizePath(file.path("data_clean", "public"))
+if (flow == "restricted" && file.exists(file.path(data_root, "public", "_status.txt"))) {
+  public_dir <- normalizePath(file.path(data_root, "public"))
 }
 ```
 
@@ -60,10 +37,10 @@ options(dplyr.summarise.inform = FALSE)
 for (f in c("spec", "files", "tables", "lint", "catalog")) source(file.path("R", str_c(f, ".R")))
 specs <- map(list.files(spec_dir, pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$", full.names = TRUE), read_spec)
 status_file <- file.path(data_dir, "raw", "_status.txt")
-stopifnot("run 01_raw.qmd first: there is no raw/_status.txt" = file.exists(status_file))
+stopifnot("render the stage 1 document of this flow first: there is no raw/_status.txt" = file.exists(status_file))
 status <- readLines(status_file)
-if (status[1] != "OK") stop("NOTHING WAS BUILT. Stage 1 ended with errors; fix them and render 01_raw.qmd again.", call. = FALSE)
-stopifnot("stage 1 was run for another flow: render both documents with the same `flow`" = status[2] == flow)
+if (status[1] != "OK") stop("NOTHING WAS BUILT. Stage 1 ended with errors; fix them and render the stage 1 document again.", call. = FALSE)
+stopifnot("stage 1 was run for another flow" = status[2] == flow)
 con <- DBI::dbConnect(duckdb::duckdb(), file.path(data_dir, "eqao.duckdb"))
 run <- \(...) invisible(DBI::dbExecute(con, str_c(...)))
 sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
@@ -755,7 +732,8 @@ unlink(file.path(data_dir, "_tmp"), recursive = TRUE)
 errors <- filter(findings, severity == "error")
 warnings <- filter(findings, severity == "warning")
 verdict <- if (nrow(errors)) "ERRORS" else "OK"
-writeLines(c(verdict, flow), file.path(data_dir, "_status.txt"))
+# line 1 is the verdict, line 2 the flow, line 3 the minutes the document took (the build page reads all three)
+writeLines(c(verdict, flow, round(as.numeric(difftime(Sys.time(), started, units = "mins")), 1)), file.path(data_dir, "_status.txt"))
 arrow::write_parquet(findings, file.path(data_dir, "_findings.parquet"))
 ```
 

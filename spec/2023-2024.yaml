@@ -5113,7 +5113,9 @@ columns:
 # ---- EQAO's wording of each source column ----------------------------------------------------------------------
 # File rule id -> source column -> the definition in EQAO's data-file documentation for this school year (verbatim, whitespace
 # joined; several definitions of one name are joined by ' || '). A column EQAO does not define has no entry. Copying this spec to a
-# new year: replace the text where EQAO's new documentation words a column differently.
+# new year: replace the text where EQAO's new documentation words a column differently. Exceptions: a student-level column whose wording EQAO
+# gives only in a sister file of the same school year (same column, same meaning) carries that wording; IndigenousType and SchoolID, which no
+# EQAO document defines, carry a short name of ours ('Indigenous Identification', 'School Identifier').
 source_text:
   g3_main_1:
     OrgID: 'Organization identifier'
@@ -22069,6 +22071,7 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Language: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
     TestTaker_ID: 'Encrypted machine-generated test taker ID'
     Alternative_version: 'Student could not utilize the e-assessment system to complete the assessment and required a Alternative version test'
@@ -22139,7 +22142,10 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Language: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
+    TestTaker_ID: 'Encrypted machine-generated test taker ID'
+    Grade: 'Grade: 3 = Grade 3; 6 = Grade 6'
     Alternative_version: 'Student could not utilize the e-assessment system to complete the assessment and required a Alternative_version test'
     FirstName: 'Student’s first name'
     LastName: 'Student’s last name'
@@ -22149,6 +22155,9 @@ source_text:
     OutOfProvinceResidence: 'Student whose primary residence is not Ontario and is classified as a temporary resident'
     DateEnteredSchool: 'Date student entered the school'
     DateEnteredBoard: 'Date student entered the board'
+    TimeInCanada: 'If born outside Canada (1/Yes), how long has this student been in Canada?'
+    SpecPermTemp: 'Student has no IEP but has received the principal’s permission for one or more accommodations owing to temporary circumstances'
+    SpecPermMoved: 'Student has recently arrived from another school and has no IEP, but has received the appropriate supervisory officer’s permission for one or more accommodations'
     ROverallLevel: 'Reading outcome level'
     ROverallRawLevel_Dot: 'Contains position of the dot to be printed along the overall Reading achievement level continuum for this student'
     WOverallLevel: 'Writing outcome level'
@@ -22215,10 +22224,12 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Language: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
     TestTaker_ID: 'Encrypted machine-generated test taker ID'
     ActiveRecord: 'Indicates the final student record to select for overall analysis or aggregation, for students who wrote in both fall and spring administrations'
     EligibilityStatus: 'Eligibility status'
+    Administration: 'Fall = Fall Spring = Spring Overall = Overall'
     Alternative_version: 'Student could not utilize the e-assessment system to complete the assessment and required a Alternative Version of the test'
     FirstName: 'Student’s first name'
     LastName: 'Student’s last name'
@@ -22229,6 +22240,7 @@ source_text:
     TermFormat: 'Is this student’s current English course or most recent English course taken on a semestered, full-year, quadmestered, octomestered or another semestering model?'
     DateEnteredSchool: 'Date student entered the school'
     DateEnteredBoard: 'Date student entered the board'
+    TimeInCanada: 'If born outside Canada (1/Yes), how long has this student been in Canada?'
     AccBraille: 'Student will receive the following accommodation: Unified English Braille (UEB).'
     AccSign: 'Student will receive a sign language or an oral interpreter accommodation'
     AccAssistiveTech: 'Student will utilize third-party text-to-speech software (not the text reader in the e-assessment system) to complete the test'
@@ -22242,6 +22254,8 @@ source_text:
     LevelofStudyLanguage: 'The type of English course the first-time eligible student has been or is currently enrolled in during this school year:'
     DateOfFTE: 'Date the previously eligible student was first eligible to participate in the OSSLT'
     NonParticipationStatus: 'If student will not be participating in this administration of the OSSLT, indicate the reason for non-participation'
+    SchoolID: 'School Identifier'
+    IndigenousType: 'Indigenous Identification'
     Access_Internet: 'a. I have access to a strong Internet connection at home to complete my school work.'
     Access_Computer: 'b. I have access to a desktop or laptop computer (for example, a Chromebook) at home.'
     Access_Tablet: 'c. I have access to a tablet (for example, an iPad) at home.'

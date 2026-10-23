@@ -1,0 +1,97 @@
+# One site: the data dictionary (the home page), the examples, the build of the dataset (the four documents that write it) and how to set it up.
+# `quarto render` in this folder checks the computer (R/pre_render.R), builds the dataset into EQAO_DATA, then writes the site to _site/.
+# The render list is the order of rendering: the four build documents come first, because the dictionary and the examples read what they write.
+project:
+  type: website
+  output-dir: _site
+  pre-render: Rscript R/pre_render.R
+  post-render: Rscript R/post_render.R
+  render:
+    - 01_raw_public.qmd
+    - 02_tidy_public.qmd
+    - 01_raw_restricted.qmd
+    - 02_tidy_restricted.qmd
+    - index.qmd
+    - dictionary/restricted-tables.qmd
+    - dictionary/restricted-views.qmd
+    - dictionary/public-tables.qmd
+    - dictionary/public-views.qmd
+    - dictionary/macros.qmd
+    - dictionary/sources.qmd
+    - dictionary/changes.qmd
+    - dictionary/using.qmd
+    - docs/examples.qmd
+    - docs/example_report.qmd
+    - build.qmd
+    - about.qmd
+    - setup.qmd
+
+website:
+  title: "EQAO data"
+  navbar:
+    background: primary
+    left:
+      - text: "Dictionary"
+        href: index.qmd
+      - text: "Examples"
+        href: docs/examples.qmd
+      - text: "Build"
+        href: build.qmd
+    right:
+      - text: "Setup"
+        href: setup.qmd
+      - text: "About"
+        href: about.qmd
+  sidebar:
+    style: docked
+    search: true
+    contents:
+      - section: "Data dictionary"
+        href: index.qmd
+        contents:
+          - section: "Restricted"
+            contents:
+              - dictionary/restricted-tables.qmd
+              - dictionary/restricted-views.qmd
+          - section: "Public"
+            contents:
+              - dictionary/public-tables.qmd
+              - dictionary/public-views.qmd
+          - section: "Reference"
+            contents:
+              - dictionary/macros.qmd
+              - dictionary/sources.qmd
+              - dictionary/changes.qmd
+              - dictionary/using.qmd
+      - section: "Analysis"
+        contents:
+          - text: "Examples"
+            href: docs/examples.qmd
+          - text: "Example report"
+            href: docs/example_report.qmd
+      - section: "Build"
+        href: build.qmd
+        contents:
+          - text: "Public: stage 1, raw"
+            href: 01_raw_public.qmd
+          - text: "Public: stage 2, tidy"
+            href: 02_tidy_public.qmd
+          - text: "Restricted: stage 1, raw"
+            href: 01_raw_restricted.qmd
+          - text: "Restricted: stage 2, tidy"
+            href: 02_tidy_restricted.qmd
+      - setup.qmd
+      - about.qmd
+
+format:
+  html:
+    theme: [cosmo, styles/tcdsb.scss]
+    toc: true
+    toc-depth: 2
+    toc-title: "On this page"
+    page-layout: full
+    code-copy: true
+
+execute:
+  echo: false
+  warning: false

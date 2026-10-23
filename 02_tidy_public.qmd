@@ -1,0 +1,15 @@
+---
+title: "Public · Stage 2: raw EQAO tables to tidy data"
+date: now
+date-format: "YYYY-MM-DD HH:mm"
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  flow: public
+  spec: "spec"
+  view_files: true
+---
+
+{{< include _02_tidy.qmd >}}

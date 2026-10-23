@@ -1,35 +1,17 @@
----
-title: "Stage 1: EQAO files as raw parquet"
-date: now
-date-format: "YYYY-MM-DD HH:mm"
-format:
-  html:
-    toc: true
-    embed-resources: true
-  gfm: default
-execute:
-  echo: false
-  warning: false
-  message: false
-params:
-  flow: restricted
-  csvs: "data_raw"
-  data: ""
-  spec: "spec"
----
-
 ```{r configuration}
 #| echo: true
 
 # `flow`: "restricted" reads the unsuppressed files and the student-level files; "public" reads the suppressed files only
 #   and never opens an unsuppressed one.
 # `csvs`: the folder of EQAO files as received: CSV, gzipped CSV, ZIPs of them, in any sub-folders (data_raw/).
-# `data`: the dataset folder this document writes: `raw/` (one parquet file per CSV) and `eqao.duckdb` (views over it).
-#   Empty means data_clean/<flow>: one folder per flow, so that the public one can be shared by itself.
+# The dataset folder this document writes is `<EQAO_DATA>/<flow>`: `raw/` (one parquet file per CSV) and `eqao.duckdb` (views over it).
+#   EQAO_DATA is an environment variable (Sys.getenv); when it is not set, the folder is data_clean/ beside this document. One folder
+#   per flow, so that the public one can be shared by itself.
 # `spec`: the folder of hand-written spec YAML, one file per school year (spec/).
 # Relative paths are relative to this document's folder.
+started <- Sys.time()
 flow <- params$flow
-data_dir <- if (nzchar(params$data)) params$data else file.path("data_clean", flow)
+data_dir <- file.path(Sys.getenv("EQAO_DATA", "data_clean"), flow)
 dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
 data_dir <- normalizePath(data_dir)
 csv_dir <- normalizePath(params$csvs, mustWork = FALSE)
@@ -63,7 +45,7 @@ sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 ```
 
 This document turns every EQAO CSV into a parquet file of the same name and the same cells, and describes what it found.
-It does nothing else: no cell is renamed, recoded or dropped (stage 2, `02_tidy.qmd`, does that). Every cell is
+It does nothing else: no cell is renamed, recoded or dropped (stage 2, the tidy document of the same flow, does that). Every cell is
 text exactly as written, an empty cell stays empty, and the columns keep their order. The one change is forced by the
 format: a column name that a file repeats (compared without regard to case) gets `_1`, `_2`, ... appended, because
 a parquet table cannot hold two columns of one name; `_columns` below keeps the header as written.
@@ -393,7 +375,8 @@ An analyst's own script can read `raw/<name>.parquet` directly.
 errors <- filter(findings, severity == "error")
 warnings <- filter(findings, severity == "warning")
 status <- if (nrow(errors)) "ERRORS" else "OK"
-writeLines(c(status, flow), file.path(raw_dir, "_status.txt"))
+# line 1 is the verdict, line 2 the flow, line 3 the minutes the document took (the build page reads all three)
+writeLines(c(status, flow, round(as.numeric(difftime(Sys.time(), started, units = "mins")), 1)), file.path(raw_dir, "_status.txt"))
 arrow::write_parquet(findings, file.path(raw_dir, "_findings.parquet"))
 ```
 

@@ -1,27 +1,15 @@
 ---
 title: "Example analyses of the EQAO dataset"
-format:
-  gfm: default
-  html:
-    toc: true
-  typst:
-    toc: true
-params:
-  dataset: "../data_clean/restricted"
 execute:
   echo: true
   fig-width: 7
   fig-height: 4
 ---
 
-Each example answers one analyst question on the dataset the two stage documents write. Render it from this folder; it reads `../data_clean/restricted`, the folder that holds `eqao.duckdb`:
-
-```
-quarto render examples.qmd
-quarto render examples.qmd -P dataset:<another dataset folder>
-```
-
-The chunks also run one by one in RStudio: set `dataset` in the setup chunk and run it first. Without `-P` the document reads `../data_clean/restricted`.
+Each example answers one analyst question on the dataset the two stage documents write. The dataset is where the environment variable
+`EQAO_DATA` points: the restricted dataset is `<EQAO_DATA>/restricted`, the folder that holds `eqao.duckdb`. The chunks also run one by one in RStudio
+(set the working directory to `docs/`, and run the setup chunk first). Without `EQAO_DATA` the document reads `data_clean/restricted` of the project.
+For the public dataset, change `flow` in the setup chunk.
 
 The `results` table is one row per published cell, with `count` and `percent` side by side and a reason beside every missing number.
 Key columns are never `NA`: where one does not apply they hold `"none"`, so write `school_mident != "none"`. A reason is never `NA` either:
@@ -31,17 +19,37 @@ it is `"none"` where the number is present, so `percent_na_reason == "not_report
 `dictionary` table. The student tables (`students`, `student_results`, `student_answers`, `student_missing`) exist in the restricted flow only
 and join on `attempt_id`.
 
+## Parquet files or the DuckDB database?
+
+The dataset is the same either way; you choose how to open it.
+
+**Parquet files** (`<table>.parquet`, and the views as `<view>.parquet`) are plain files: one table each, with its column types and descriptions inside. Any tool
+reads them: R (arrow, or DuckDB), Python (pandas, polars), Power BI, Excel add-ins. They are the dataset itself, so copy them, share the public ones, or
+read one without opening anything else. Use them when you want one table, when your tool is not R, or when you want nothing between you and the data.
+With arrow, `open_dataset()` reads only the columns and rows a query needs.
+
+**The DuckDB database** (`eqao.duckdb`, optional) holds no data. It is a catalogue: a view for each parquet file, the convenience views, and the macros
+(`source_changes()`, `columns_of()`, ...), so you can join tables and ask questions in SQL or dplyr without knowing which file is which. Use it when a
+question spans several tables, or you want the ready-made views and macros. It is opened read-only, and deleting it loses nothing.
+
+In short: **parquet for one table or another tool, the catalogue for joins and the views**. The two examples below that say "dplyr on DuckDB" and
+"arrow on parquet" give the same answer; the setup chunk opens both.
+
 ```{r setup}
 #| message: false
 # install the packages this document uses, if they are missing
-for (p in c("DBI", "dbplyr", "duckdb", "knitr", "tidyverse")) if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
+for (p in c("DBI", "arrow", "dbplyr", "duckdb", "knitr", "tidyverse")) if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
 library(tidyverse)
 library(dbplyr)
 theme_set(theme_minimal())
 
-dataset <- params$dataset     # the dataset folder: it holds eqao.duckdb
-con <- DBI::dbConnect(duckdb::duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)
-DBI::dbExecute(con, paste0("SET file_search_path = '", dataset, "'"))
+source("../R/dictionary.R")     # eqao_connect(), eqao_dir(), eqao_dictionary(): the dataset is <EQAO_DATA>/<flow>
+flow <- "restricted"
+con <- eqao_connect(flow)       # DuckDB, read only: tbl(con, "results") is a lazy table, collect() brings it into R
+dataset <- eqao_dir(flow)       # the same folder, for arrow: the tables and the views are also parquet files in it
+
+# arrow reads the same tables straight from their parquet files, with no database: parquet("results") is a lazy table too.
+parquet <- \(name) arrow::open_dataset(file.path(dataset, str_c(name, ".parquet")))
 ```
 
 ```{r tables}
@@ -540,6 +548,12 @@ tbl(con, "coverage") |>
 
 ## 22. What does the Grade 9 achievement file measure?
 
+Two ways to read the same rows: dplyr on the DuckDB database (`tbl(con, ...)`), and arrow on the parquet file (`parquet(...)`). The verbs are the same; arrow has no database to connect to, and does the summarising before `collect()` just as DuckDB does.
+
+::: {.panel-tabset}
+
+### dplyr on DuckDB
+
 ```{r}
 results_current |>
   filter(assessment == "G9", product == "achievement", school_year == latest) |>
@@ -554,6 +568,21 @@ results_current |>
   collect() |>
   knitr::kable()
 ```
+
+### arrow on parquet
+
+```{r}
+parquet("results_current") |>
+  filter(assessment == "G9", product == "achievement", school_year == latest) |>
+  group_by(indicator) |>
+  summarise(subgroups = n_distinct(subgroup), categories = n_distinct(category), cells = n()) |>
+  collect() |>
+  arrange(desc(cells), indicator) |>
+  head(12) |>
+  knitr::kable()
+```
+
+:::
 
 ## 23. What share of students reached level 3 or 4 in each assessment and subject this year?
 
@@ -572,6 +601,10 @@ level_3_or_4 |>
 
 The rollup `level_3_or_4` totals other rows, so it is left out of a distribution.
 
+::: {.panel-tabset}
+
+### dplyr on DuckDB
+
 ```{r}
 achievement |>
   filter(assessment == "G9", org_level == "province", subgroup == "all", school_year == latest, is_rollup == 0) |>
@@ -581,7 +614,26 @@ achievement |>
   knitr::kable()
 ```
 
+### arrow on parquet
+
+```{r}
+parquet("results_current") |>
+  filter(product == "achievement", indicator == "overall_achievement", assessment == "G9", org_level == "province",
+         subgroup == "all", school_year == latest, is_rollup == 0) |>
+  select(level = category, category_order, count, percent) |>
+  collect() |>
+  arrange(category_order) |>
+  select(-category_order) |>
+  knitr::kable()
+```
+
+:::
+
 ## 25. How has the provincial Grade 9 share at level 3 or 4 moved over the years?
+
+::: {.panel-tabset}
+
+### dplyr on DuckDB
 
 ```{r}
 level_3_or_4 |>
@@ -593,6 +645,21 @@ level_3_or_4 |>
   geom_col() +
   labs(title = "Provincial Grade 9 share at level 3 or 4", x = "School year", y = "Percent of students")
 ```
+
+### arrow on parquet
+
+```{r}
+parquet("results_current") |>
+  filter(product == "achievement", indicator == "overall_achievement", category == "level_3_or_4",
+         assessment == "G9", org_level == "province", subgroup == "all", !is.na(percent)) |>
+  select(school_year, percent) |>
+  collect() |>
+  ggplot(aes(school_year, percent)) +
+  geom_col() +
+  labs(title = "Provincial Grade 9 share at level 3 or 4", x = "School year", y = "Percent of students")
+```
+
+:::
 
 # My board versus the province
 
@@ -1106,7 +1173,12 @@ source_files |>
 
 ## 56. What are the columns of `results`, in the words of the dictionary?
 
-The `dictionary` table holds one row per column of every table and view.
+The `dictionary` table holds one row per column of every table and view. `type` is one letter, as in readr's `col_types`
+(`c` text, `i` integer, `d` double, `l` logical, `D` date, `T` date-time).
+
+::: {.panel-tabset}
+
+### dictionary table
 
 ```{r}
 dictionary |>
@@ -1115,9 +1187,23 @@ dictionary |>
   select(column_name, column_type, column_description) |>
   head(10) |>
   collect() |>
-  mutate(column_description = str_trunc(column_description, 90)) |>
+  mutate(type = type_letter(column_type), column_description = str_trunc(column_description, 90)) |>
+  select(column_name, type, column_description) |>
   knitr::kable()
 ```
+
+### dictionary list
+
+`eqao_dictionary()` (in `R/dictionary.R`) reads the same table into nested lists: `dict$results` holds the columns of `results`
+and `dict$results$percent` says what `percent` is.
+
+```{r}
+dict <- eqao_dictionary(flow)
+head(names(dict$results), 10)
+dict$results$percent
+```
+
+:::
 
 # Student results (restricted flow)
 

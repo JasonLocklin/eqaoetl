@@ -1,0 +1,53 @@
+---
+title: "EQAO data dictionary"
+format:
+  html:
+    toc-depth: 2
+---
+
+Every table, view and macro of the dataset, read from its `dictionary` table (`dictionary.parquet`). The **Restricted** and **Public** menus
+describe the two datasets separately: the public one has no student-level tables. **Reference** holds the macros, EQAO's own wording of the source
+columns, what changed from year to year, and how to use the dictionary in R. Beside the dictionary: worked **Examples** and an example report,
+the **Build** that wrote the dataset (its four documents, each ending with a verdict), and the **Setup** page for a first run.
+
+The site reads the datasets from the folder named by the environment variable `EQAO_DATA` (`<EQAO_DATA>/restricted` and `<EQAO_DATA>/public`).
+
+```{r}
+#| label: setup
+#| include: false
+source("dictionary/_setup.R")
+```
+
+## How to read a table {#conventions}
+
+Values are readable labels with the source token beside them in `<column>_code`. Key columns are never empty (`none` where one does not
+apply). A missing value is NA with a reason in `<column>_na_reason`, never empty (`none` when the value is present). Yes/no columns are 1/0;
+ordered values have `<column>_order`.
+
+## Column types {#column-types}
+
+The type of a column is one letter, the one `readr` uses in `col_types`:
+
+| Letter | Type | In R |
+|:--|:--|:--|
+| `c` | text | character |
+| `i` | whole number | integer |
+| `d` | number with decimals | double |
+| `l` | yes/no | logical |
+| `D` | date | Date |
+| `T` | date and time | POSIXct |
+
+A type with no letter keeps the name DuckDB gives it.
+
+## What is built here
+
+```{r}
+#| label: built
+#| results: asis
+flows <- c("restricted", "public")
+tibble::tibble(
+  dataset = flows,
+  folder = file.path(root, flows),
+  built = if_else(map_lgl(flows, built), "yes", "no")
+) |> md_table(c(14, 70, 10))
+```

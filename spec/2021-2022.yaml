@@ -1664,7 +1664,9 @@ columns:
 # ---- EQAO's wording of each source column ----------------------------------------------------------------------
 # File rule id -> source column -> the definition in EQAO's data-file documentation for this school year (verbatim, whitespace
 # joined; several definitions of one name are joined by ' || '). A column EQAO does not define has no entry. Copying this spec to a
-# new year: replace the text where EQAO's new documentation words a column differently.
+# new year: replace the text where EQAO's new documentation words a column differently. Exceptions: a student-level column whose wording EQAO
+# gives only in a sister file of the same school year (same column, same meaning) carries that wording; IndigenousType and SchoolID, which no
+# EQAO document defines, carry a short name of ours ('Indigenous Identification', 'School Identifier').
 source_text:
   g3_main_1:
     OrgID: 'Org Identifier'
@@ -8724,6 +8726,7 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Lang: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
     TestTaker_ID: 'Encrypted machine-generated test taker ID'
     PaperTest: 'Student could not utilize the e-assessment system to complete the assessment and required a paper-and-pencil test'
@@ -8776,8 +8779,10 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Lang: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
     TestTaker_ID: 'Encrypted machine-generated test taker ID'
+    Grade: 'Grade: 3 = Grade 3; 6 = Grade 6'
     PaperTest: 'Student could not utilize the e-assessment system to complete the assessment and required a paper-and-pencil test'
     FirstName: 'Student’s first name'
     LastName: 'Student’s last name'
@@ -8787,6 +8792,9 @@ source_text:
     OutOfProvinceResidence: 'Student whose primary residence is not Ontario and is classified as a temporary resident'
     DateEnteredSchool: 'Date student entered the school'
     DateEnteredBoard: 'Date student entered the board'
+    TimeInCanada: 'If born outside Canada (1/Yes), how long has this student been in Canada?'
+    SpecPermTemp: 'Student has no IEP but has received the principal’s permission for one or more accommodations owing to temporary circumstances'
+    SpecPermMoved: 'Student has recently arrived from another school and has no IEP, but has received the appropriate supervisory officer’s permission for one or more accommodations'
     ROverallLevel: 'Reading outcome level'
     ROverallRawLevel_Dot: 'Contains position of the dot to be printed along the overall Reading achievement level continuum for this student'
     WOverallLevel: 'Writing outcome level'
@@ -8851,8 +8859,10 @@ source_text:
     BoardName: 'Board name'
     SchoolMident: 'Ministry-assigned identifier for the school'
     SchoolName: 'School name'
+    Language: 'Language: en = English; fr = French'
     StudentID: 'Encrypted student identifier'
     TestTaker_ID: 'Encrypted machine-generated test taker ID'
+    Administration: 'Fall = Fall Spring = Spring Overall = Overall'
     ActiveRecord: 'Indicates the final student record to select for overall analysis or aggregation, for students who wrote in both fall and spring administrations'
     FirstName: 'Student’s first name'
     LastName: 'Student’s last name'
@@ -8863,6 +8873,7 @@ source_text:
     Gender: 'Gender'
     DateEnteredSchool: 'Date student entered the school'
     DateEnteredBoard: 'Date student entered the board'
+    TimeInCanada: 'If born outside Canada (1/Yes), how long has this student been in Canada?'
     AccBreaks: 'Student will receive extended periodic supervised breaks'
     AccSign: 'Student will receive a sign language or an oral interpreter accommodation'
     AccBraille: 'Student will receive the following accommodation: Unified English Braille (UEB).'

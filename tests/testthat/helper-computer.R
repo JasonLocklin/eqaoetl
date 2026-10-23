@@ -1,4 +1,4 @@
-# Helpers of the setup tests. `root` is the folder that holds 01_raw.qmd (testthat runs in tests/testthat/).
+# Helpers of the setup tests. `root` is the folder that holds _quarto.yml (testthat runs in tests/testthat/).
 root <- normalizePath(file.path("..", ".."))
 
 MIN_R <- "4.3.0"
@@ -41,7 +41,7 @@ raw_files <- function() {
   paths[!basename(paths) %in% c("README.md", ".gitkeep")]
 }
 
-# The names of the EQAO files in data_raw/: loose CSVs and gzipped CSVs, and the members of ZIPs (one level; 01_raw.qmd
+# The names of the EQAO files in data_raw/: loose CSVs and gzipped CSVs, and the members of ZIPs (one level; the raw build document
 # also opens a ZIP inside a ZIP).
 raw_names <- function(paths) {
   loose <- paths[grepl("\\.csv(\\.gz)?$", paths, ignore.case = TRUE)]

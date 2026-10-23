@@ -1,0 +1,17 @@
+---
+title: "Restricted: views"
+---
+
+The convenience views of the **restricted** dataset. Each is also a parquet file with the same name, so `arrow` can open it without `eqao.duckdb`.
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+```{r}
+#| label: objects
+#| results: asis
+show_flow("restricted", "view")
+```

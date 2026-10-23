@@ -1,0 +1,17 @@
+---
+title: "Public: views"
+---
+
+The convenience views of the **public** dataset.
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+```{r}
+#| label: objects
+#| results: asis
+show_flow("public", "view")
+```

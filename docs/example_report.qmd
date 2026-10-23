@@ -10,15 +10,12 @@ format:
     number-sections: true
     code-fold: false
     html-table-processing: none
-    embed-resources: true
 
 execute:
   echo: false
   warning: false
   message: false
 editor: visual
-params:
-  dataset: "../data_clean/restricted"     # the dataset folder: it holds eqao.duckdb
 ---
 
 ```{r}
@@ -33,9 +30,8 @@ library(scales)
 library(gt)
 library(ggrepel)
 
-dataset <- params$dataset
-con <- DBI::dbConnect(duckdb::duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)
-DBI::dbExecute(con, paste0("SET file_search_path = '", dataset, "'"))
+source("../R/dictionary.R")     # the dataset is <EQAO_DATA>/restricted (../data_clean/restricted without EQAO_DATA)
+con <- eqao_connect("restricted")
 
 # Board and school rows of each year's own figures, for all students and the four student groups of the report.
 # With both flows in the dataset `results_current` is the unsuppressed release, the one the legacy report read.
@@ -359,6 +355,20 @@ student_group_table <- function(table, group_width, ...) {
     cols_width(.list = imap(widths, \(width, column) rlang::new_formula(column, px(width)))) |>
     opt_row_striping(row_striping = FALSE) |>
     style_table(width = 650, !!!centred_white, ...)
+}
+```
+
+```{r}
+#| label: needs-board-results
+#| results: asis
+# The report is the board's own: it needs the board rows of Grades 3, 6, 9 and 10. On a dataset without them it says so and stops here,
+# so that the site renders on any dataset.
+needed <- c(3, 6, 9, 10)
+has <- needed %in% standard$grade[standard$org_level == "board"]
+if (!all(has)) {
+  cat("::: {.callout-note}\n## This report needs a board's own results\n",
+      "The dataset has no board results for Grade ", str_c(needed[!has], collapse = ", "), ". The report reads the board rows of Grades 3, 6, 9 and 10 of the restricted dataset.\n:::\n", sep = "")
+  knitr::knit_exit()
 }
 ```
 

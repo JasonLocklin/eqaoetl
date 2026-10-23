@@ -25,7 +25,7 @@ RESULTS_DERIVED <- c(
   "also_in", "source_columns", "grade", "eligibility", "administration", "school_level", "subject", "org_id",
   "board_mident", "school_mident", "record_status"
 )
-# The columns of the `source_files` table (built in 02_tidy.qmd).
+# The columns of the `source_files` table (built in _02_tidy.qmd).
 SOURCE_FILES_COLUMNS <- c(
   "school_year", "assessment", "product", "release", "file_name", "is_provisional", "row_count", "column_count",
   "instances", "sha256", "encoding"
@@ -36,7 +36,7 @@ SOURCE_DICTIONARY_COLUMNS <- c(
   "label_set", "subject", "subgroup", "category", "from_category", "reporting_window", "stat", "eqao_text"
 )
 LABEL_CODES_COLUMNS <- c("school_year", "label_set", "code", "label")
-# The record key of the student tables (the `students` section of 02_tidy.qmd) and the id built from it.
+# The record key of the student tables (the `students` section of _02_tidy.qmd) and the id built from it.
 STUDENT_KEY_COLUMNS <- c(
   "school_year", "assessment", "product", "release", "student_id", "administration", "grade", "attempt_id"
 )
@@ -241,7 +241,7 @@ check_label_sets <- function(spec) {
 }
 
 # The output columns of one student-level table, as this spec produces them: the record
-# key, then the table's own columns. The dictionary must describe each, and 02_tidy.qmd orders the tables
+# key, then the table's own columns. The dictionary must describe each, and _02_tidy.qmd orders the tables
 # by this list (through canonical_columns() in tables.R).
 student_required <- function(spec, table) {
   if (table == "student_missing") return(c("school_year", "attempt_id", "column_name", "reason"))
@@ -251,7 +251,7 @@ student_required <- function(spec, table) {
     filter(table == !!table)
   id_names <- unlist(map(blocks, \(id) map_chr(compact(file_id_columns(spec, id)), output_name)))
   # student_results: each indicator, then its position on a scale and its "no value" reason where its label set
-  # has them (as 02_tidy.qmd builds them)
+  # has them (as _02_tidy.qmd builds them)
   with_extras <- \(indicator, labels) {
     c(
       indicator,
@@ -263,7 +263,7 @@ student_required <- function(spec, table) {
     students = c("is_provisional", "source_file", id_names, fields$indicator),
     student_results = c(
       "subject", "result_grade", "is_prior_grade", unlist(map2(fields$indicator, fields$labels, with_extras)),
-      "level_source"   # the back-fill's own column (02_tidy.qmd)
+      "level_source"   # the back-fill's own column (_02_tidy.qmd)
     ),
     student_answers = c("question", "response", "response_code", "response_order", "response_na_reason")
   )
