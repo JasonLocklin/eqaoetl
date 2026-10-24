@@ -42,9 +42,18 @@ verdicts |>
 #| label: overall
 #| results: asis
 if (build_ok(verdicts)) {
-  cat("\n**All four documents ended OK** in ", format(sum(verdicts$minutes)), " minutes. The datasets are in `", normalizePath(eqao_data(), mustWork = FALSE), "`.\n", sep = "")
+  cat(
+    "\n**All four documents ended OK** in ",
+    format(sum(verdicts$minutes)),
+    " minutes. The datasets are in `",
+    normalizePath(eqao_data(), mustWork = FALSE),
+    "`.\n",
+    sep = ""
+  )
 } else {
-  cat("\n::: {.callout-important}\n## Not OK\nRead the report of each document that is not OK (the Verdict at its end lists the errors). Fix the cause, the spec or the file, and render again.\n:::\n")
+  cat(
+    "\n::: {.callout-important}\n## Not OK\nRead the report of each document that is not OK (the Verdict at its end lists the errors). Fix the cause, the spec or the file, and render again.\n:::\n"
+  )
 }
 ```
 
@@ -63,9 +72,23 @@ Before any document starts, the render runs these checks of the computer and of 
 ```{r}
 #| label: checks
 #| results: asis
-checks <- testthat::test_dir("tests/testthat", reporter = "silent", stop_on_failure = FALSE) |> as.data.frame()
+checks <- testthat::test_dir(
+  "tests/testthat",
+  reporter = "silent",
+  stop_on_failure = FALSE
+) |>
+  as.data.frame()
 checks |>
-  transmute(file = str_remove_all(file, "^test-|\\.R$"), check = test, result = if_else(failed + as.integer(error) > 0, "**failed**", if_else(skipped, "skipped", "passed")), warnings = warning) |>
+  transmute(
+    file = str_remove_all(file, "^test-|\\.R$"),
+    check = test,
+    result = if_else(
+      failed + as.integer(error) > 0,
+      "**failed**",
+      if_else(skipped, "skipped", "passed")
+    ),
+    warnings = warning
+  ) |>
   knitr::kable(format = "pipe", align = "lllr") |>
   cat(sep = "\n")
 ```

@@ -6,23 +6,39 @@ build_documents <- function() {
   tibble::tibble(
     flow = c("public", "public", "restricted", "restricted"),
     stage = c("raw", "tidy", "raw", "tidy"),
-    document = c("01_raw_public.qmd", "02_tidy_public.qmd", "01_raw_restricted.qmd", "02_tidy_restricted.qmd")
+    document = c(
+      "01_raw_public.qmd",
+      "02_tidy_public.qmd",
+      "01_raw_restricted.qmd",
+      "02_tidy_restricted.qmd"
+    )
   )
 }
 
 # The data folder: the environment variable EQAO_DATA, else data_clean/ beside the documents.
-eqao_data <- function() Sys.getenv("EQAO_DATA", "data_clean")
+eqao_data <- function() {
+  folder <- Sys.getenv("EQAO_DATA")
+  if (nzchar(folder)) folder else "data_clean"
+}
 
 # The verdict, the minutes, and the errors and warnings of each of the four documents. A document that has not written its
 # status file (it was not run, or stopped before its Verdict) has the verdict "NOT RUN".
 build_verdicts <- function(root = eqao_data()) {
   documents <- build_documents()
   one <- function(flow, stage) {
-    folder <- if (stage == "raw") file.path(root, flow, "raw") else file.path(root, flow)
+    folder <- if (stage == "raw") {
+      file.path(root, flow, "raw")
+    } else {
+      file.path(root, flow)
+    }
     status <- file.path(folder, "_status.txt")
     findings <- file.path(folder, "_findings.parquet")
     lines <- if (file.exists(status)) readLines(status) else character()
-    severity <- if (file.exists(findings)) arrow::read_parquet(findings, col_select = "severity")$severity else character()
+    severity <- if (file.exists(findings)) {
+      arrow::read_parquet(findings, col_select = "severity")$severity
+    } else {
+      character()
+    }
     tibble::tibble(
       verdict = if (length(lines)) lines[1] else "NOT RUN",
       minutes = if (length(lines) >= 3) as.numeric(lines[3]) else NA_real_,
@@ -30,8 +46,13 @@ build_verdicts <- function(root = eqao_data()) {
       warnings = sum(severity == "warning")
     )
   }
-  dplyr::bind_cols(documents, purrr::map2(documents$flow, documents$stage, one) |> purrr::list_rbind())
+  dplyr::bind_cols(
+    documents,
+    purrr::map2(documents$flow, documents$stage, one) |> purrr::list_rbind()
+  )
 }
 
 # TRUE when all four documents ended OK.
-build_ok <- function(verdicts) nrow(verdicts) == 4 && all(verdicts$verdict == "OK")
+build_ok <- function(verdicts) {
+  nrow(verdicts) == 4 && all(verdicts$verdict == "OK")
+}

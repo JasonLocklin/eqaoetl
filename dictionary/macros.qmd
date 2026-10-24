@@ -19,7 +19,14 @@ if (is.na(flow)) {
 } else {
   read_dictionary(flow) |>
     filter(kind == "macro") |>
-    select(macro = name, description) |>
+    transmute(
+      macro = str_c("`", name, "`"),
+      description = str_replace(
+        description,
+        "Example: (.*?)\\.?$",
+        "Example: `\\1`"
+      )
+    ) |>
     md_table(c(30, 70))
 }
 ```

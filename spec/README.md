@@ -8,7 +8,7 @@ repeat them.
 
 | Section | What it says |
 |---|---|
-| `files` | One rule per kind of file: a name pattern, and the assessment and product it holds. Every file must match one rule or an `ignore` rule. The product becomes the `product` column of every tidy table, and rows of two products are never merged. Two products are student-level and fill the student tables: `isd` (the `_ISD_SQ_` files) and `isd_cohort` (the `_ISD_Cohort_` files, which hold the students of the `isd` files of their year a second time). Give a new student-level file one of these two names, by which of the two it is: analysts and the view `student_current_results` count students with `product = isd`. |
+| `files` | One rule per kind of file: a name pattern, and the assessment and product it holds. Every file must match one rule or an `ignore` rule. The product becomes the `product` column of every tidy table, and rows of two products are never merged. Two products are student-level and fill the student tables: `isd` (the `_ISD_SQ_` files) and `isd_cohort` (the `_ISD_Cohort_` files, which hold the students of the `isd` files of their year a second time). Give a new student-level file one of these two names, by which of the two it is: analysts count students in `student_attempts` (`is_counted_attempt = 1`), which holds the `isd` records only. |
 | `id_columns`, `student_fields` | The columns that identify a row, and the student-level columns, each with its output name and label set. |
 | `subjects`, `windows`, `label_order`, `no_value_tokens` | Vocabularies of this year's files. |
 | `label_sets` | Source code to readable label, one set per column family. |

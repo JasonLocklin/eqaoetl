@@ -25,7 +25,20 @@ table thead tr, table > thead > tr > th {
 }
 table > tbody > tr:nth-child(odd) > * { background-color: #ffffff; }
 table > tbody > tr:nth-child(even) > * { background-color: $tcdsb-red-light; }
-table td code, table th code { white-space: nowrap; }
+table td code, table th code { white-space: nowrap; color: #5a1012; background: transparent; }
+// a wide table scrolls inside the page; on a narrow screen long names may wrap
+main table { display: block; overflow-x: auto; }
+@media (max-width: 768px) { table td code, table th code { white-space: normal; overflow-wrap: anywhere; } }
+
+// printing: the page without its navigation
+@media print {
+  #quarto-sidebar, #quarto-margin-sidebar, .navbar, #TOC { display: none; }
+  thead { display: table-header-group; }
+  table { font-size: .75rem; }
+}
 
 // the sidebar
 .sidebar-navigation .sidebar-item-section > a { color: $tcdsb-red; font-weight: bold; }
+
+// the "On this page" list shows without JavaScript too (Quarto collapses it until its script runs)
+#TOC ul.collapse { display: block; }

@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "board_met_standard"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "board_met_standard"
+```
+
+{{< include ../_table.qmd >}}

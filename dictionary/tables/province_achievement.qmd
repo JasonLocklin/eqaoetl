@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "province_achievement"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "province_achievement"
+```
+
+{{< include ../_table.qmd >}}

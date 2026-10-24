@@ -5,12 +5,10 @@ format:
     toc-depth: 2
 ---
 
-Every table, view and macro of the dataset, read from its `dictionary` table (`dictionary.parquet`). The **Restricted** and **Public** menus
-describe the two datasets separately: the public one has no student-level tables. **Reference** holds the macros, EQAO's own wording of the source
-columns, what changed from year to year, and how to use the dictionary in R. Beside the dictionary: worked **Examples** and an example report,
-the **Build** that wrote the dataset (its four documents, each ending with a verdict), and the **Setup** page for a first run.
-
-The site reads the datasets from the folder named by the environment variable `EQAO_DATA` (`<EQAO_DATA>/restricted` and `<EQAO_DATA>/public`).
+The dataset is a set of tables stored as parquet files, with a DuckDB database that names them and holds a few macros. This dictionary has one page for each table:
+its columns, and the values a column takes, so you can look up what to filter or group on. For `results` that includes every indicator with its categories.
+The pages work without JavaScript; only the search box of the sidebar needs the site to be served (`quarto preview`). Beside the dictionary: worked [examples](docs/examples.qmd)
+and an [example report](docs/example_report.qmd), the [build](build.qmd) that wrote the dataset, and the [setup](setup.qmd) page for a first run.
 
 ```{r}
 #| label: setup
@@ -18,11 +16,96 @@ The site reads the datasets from the folder named by the environment variable `E
 source("dictionary/_setup.R")
 ```
 
+## Open the data
+
+The dataset of a flow is the folder `<EQAO_DATA>/restricted` (or `public`). In R:
+
+```r
+library(tidyverse)
+library(dbplyr)
+dataset <- file.path(Sys.getenv("EQAO_DATA"), "restricted")     # or type the path of the folder
+con <- DBI::dbConnect(duckdb::duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)
+DBI::dbExecute(con, paste0("SET file_search_path = ", DBI::dbQuoteString(con, dataset)))   # so the database finds the parquet files
+tbl(con, "results") |> head() |> collect()
+```
+
+Any other tool reads `<dataset>/<table>.parquet` directly. The [setup page](setup.qmd#reading-the-data-without-the-site) has the same in Python.
+
+## The tables {#tables}
+
+Start with [results](dictionary/tables/results.qmd): it holds the figures EQAO published. The pages describe the restricted dataset (the public one when that is all that is built). The public dataset has the same tables except the student tables, and its
+rows are the suppressed ones.
+
+```{r}
+#| label: tables
+#| results: asis
+flow <- reference_flow()
+if (is.na(flow)) {
+  cat("No dataset is built in `", root, "`.\n", sep = "")
+} else {
+  all_tables <- read_dictionary(flow) |>
+    filter(
+      is.na(column_name),
+      kind == "table",
+      is.na(.data$flow) | .data$flow == !!flow,
+      name != "dictionary"
+    )
+  # the analysis tables are <level>_<family>: one group per organisation level, found by name
+  of_level <- \(level) sort(str_subset(all_tables$name, str_c("^", level, "_")))
+  groups <- list(
+    Results = c("results", "published_cells", "published_numbers"),
+    `School tables` = of_level("school"),
+    `Board tables` = of_level("board"),
+    `Province tables` = of_level("province"),
+    `Schools, boards and coverage` = c("schools", "boards", "coverage"),
+    Students = c(
+      "student_attempts",
+      "student_cohort_records",
+      "student_results",
+      "student_prior_grade_results",
+      "student_cohort_results",
+      "student_answers",
+      "student_missing_reasons"
+    ),
+    `The source files and the spec` = c(
+      "source_files",
+      "source_dictionary",
+      "label_codes"
+    )
+  )
+  stopifnot(
+    "a table of the dictionary is in no group of this page" = all(
+      all_tables$name %in% unlist(groups)
+    )
+  )
+  objects <- filter(all_tables, name %in% unlist(groups))
+  for (group in names(groups)) {
+    x <- objects |>
+      filter(name %in% groups[[group]]) |>
+      mutate(table = factor(name, groups[[group]])) |>
+      arrange(table)
+    if (nrow(x) == 0) {
+      next
+    }
+    cat("\n### ", group, "\n\n", sep = "")
+    x |>
+      transmute(
+        table = str_c("[", name, "](dictionary/tables/", name, ".qmd)"),
+        description = coalesce(
+          str_extract(description, "^.*?[.](?=\\s|$)"),
+          description
+        )
+      ) |>
+      md_table(c(26, 74))
+  }
+}
+```
+
 ## How to read a table {#conventions}
 
 Values are readable labels with the source token beside them in `<column>_code`. Key columns are never empty (`none` where one does not
 apply). A missing value is NA with a reason in `<column>_na_reason`, never empty (`none` when the value is present). Yes/no columns are 1/0;
-ordered values have `<column>_order`.
+ordered values have `<column>_order`. The reasons a value is missing are `not_reported` (EQAO withheld it), `no_data`, `below_one_percent`, `not_applicable` and `not_in_source` (EQAO publishes no such number for the cell).
 
 ## Column types {#column-types}
 
@@ -33,13 +116,12 @@ The type of a column is one letter, the one `readr` uses in `col_types`:
 | `c` | text | character |
 | `i` | whole number | integer |
 | `d` | number with decimals | double |
-| `l` | yes/no | logical |
 | `D` | date | Date |
 | `T` | date and time | POSIXct |
 
 A type with no letter keeps the name DuckDB gives it.
 
-## What is built here
+## Where the datasets are
 
 ```{r}
 #| label: built
@@ -49,5 +131,7 @@ tibble::tibble(
   dataset = flows,
   folder = file.path(root, flows),
   built = if_else(map_lgl(flows, built), "yes", "no")
-) |> md_table(c(14, 70, 10))
+) |>
+  md_table(c(14, 70, 10))
 ```
+

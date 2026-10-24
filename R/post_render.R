@@ -6,6 +6,9 @@ if (nzchar(Sys.getenv("QUARTO_PROJECT_RENDER_ALL"))) {
   verdicts <- build_verdicts()
   if (!build_ok(verdicts)) {
     print(as.data.frame(verdicts), row.names = FALSE)
-    stop("A build document did not end with the verdict OK: read its report in the site (the Build page lists them).", call. = FALSE)
+    stop(
+      "A build document did not end with the verdict OK: read its report in the site (the Build page lists them).",
+      call. = FALSE
+    )
   }
 }

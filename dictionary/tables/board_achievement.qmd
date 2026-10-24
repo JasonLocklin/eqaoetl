@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "board_achievement"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "board_achievement"
+```
+
+{{< include ../_table.qmd >}}

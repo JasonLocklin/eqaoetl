@@ -1,6 +1,5 @@
 ```{r configuration}
 #| echo: true
-
 # `flow`: "restricted" reads the unsuppressed files and the student-level files; "public" reads the suppressed files only
 #   and never opens an unsuppressed one.
 # `csvs`: the folder of EQAO files as received: CSV, gzipped CSV, ZIPs of them, in any sub-folders (data_raw/).
@@ -11,7 +10,11 @@
 # Relative paths are relative to this document's folder.
 started <- Sys.time()
 flow <- params$flow
-data_dir <- file.path(Sys.getenv("EQAO_DATA", "data_clean"), flow)
+data_root <- Sys.getenv("EQAO_DATA")
+if (!nzchar(data_root)) {
+  data_root <- "data_clean"
+}
+data_dir <- file.path(data_root, flow)
 dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
 data_dir <- normalizePath(data_dir)
 csv_dir <- normalizePath(params$csvs, mustWork = FALSE)
@@ -20,21 +23,56 @@ spec_dir <- params$spec
 
 ```{r setup}
 suppressPackageStartupMessages({
-  for (p in c("DBI", "arrow", "digest", "duckdb", "jsonlite", "knitr", "tidyverse", "yaml")) {
-    if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
+  for (p in c(
+    "DBI",
+    "arrow",
+    "digest",
+    "duckdb",
+    "jsonlite",
+    "knitr",
+    "tidyverse",
+    "yaml"
+  )) {
+    if (!requireNamespace(p, quietly = TRUE)) {
+      install.packages(p, repos = "https://cloud.r-project.org")
+    }
   }
   library(tidyverse)
   library(knitr)
 })
 # The spec reader and the rules that say what a file name and a header mean (R/).
-for (f in c("spec", "files", "tables", "lint")) source(file.path("R", str_c(f, ".R")))
-specs <- map(list.files(spec_dir, pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$", full.names = TRUE), read_spec)
-stopifnot(length(specs) > 0, flow %in% c("public", "restricted"), dir.exists(csv_dir))
+for (f in c("spec", "files", "tables", "lint")) {
+  source(file.path("R", str_c(f, ".R")))
+}
+specs <- map(
+  list.files(
+    spec_dir,
+    pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$",
+    full.names = TRUE
+  ),
+  read_spec
+)
+stopifnot(
+  length(specs) > 0,
+  flow %in% c("public", "restricted"),
+  dir.exists(csv_dir)
+)
 raw_dir <- file.path(data_dir, "raw")
 # raw/ holds nothing but what this document writes, so it is rebuilt from scratch; anything else in it stops the run
 leftovers <- list.files(raw_dir, all.files = TRUE, no.. = TRUE)
-leftovers <- leftovers[!str_detect(leftovers, "\\.parquet$") & leftovers != "_status.txt"]
-if (length(leftovers)) stop("NOTHING WAS BUILT. ", raw_dir, " holds files this document did not write (", leftovers[1], "): move them away.", call. = FALSE)
+leftovers <- leftovers[
+  !str_detect(leftovers, "\\.parquet$") & leftovers != "_status.txt"
+]
+if (length(leftovers)) {
+  stop(
+    "NOTHING WAS BUILT. ",
+    raw_dir,
+    " holds files this document did not write (",
+    leftovers[1],
+    "): move them away.",
+    call. = FALSE
+  )
+}
 unlink(raw_dir, recursive = TRUE)
 dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
 # Every problem found is a row here; the verdict at the end counts the errors.
@@ -56,7 +94,8 @@ The flow of this run is **`r flow`**. The spec is in `r spec_dir`. The files are
 
 ```{r walk}
 # Every file under the folder: loose CSVs, gzipped CSVs, and the members of ZIPs (a ZIP inside a ZIP too).
-scratch <- tempfile("zips"); dir.create(scratch)
+scratch <- tempfile("zips")
+dir.create(scratch)
 is_data <- \(p) str_detect(p, "(?i)\\.csv(\\.gz)?$")
 is_zip <- \(p) str_detect(p, "(?i)\\.zip$")
 walk_folder <- function(folder, source_of = identity) {
@@ -66,12 +105,46 @@ walk_folder <- function(folder, source_of = identity) {
     if (is_zip(p)) {
       inside <- file.path(scratch, digest::digest(p))
       dir.create(inside, showWarnings = FALSE)
-      unzip(p, exdir = inside, junkpaths = FALSE)
-      walk_folder(inside, \(member) str_c(source_of(p), "!", str_remove(member, fixed(str_c(inside, "/")))))
+      # the members are listed first, and those of the other flow are not extracted: a flow never opens the other flow's files
+      listing <- unzip(p, list = TRUE)
+      members <- listing$Name[
+        listing$Length > 0 & !str_detect(listing$Name, "/$")
+      ]
+      names_of <- str_remove(basename(members), "(?i)\\.gz$")
+      wanted <- members[
+        !(is_data(members) & other_flow_names(names_of, specs, flow))
+      ]
+      extracted <- tryCatch(
+        unzip(p, files = wanted, exdir = inside, junkpaths = FALSE),
+        warning = \(w) w,
+        error = \(e) e
+      )
+      if (
+        inherits(extracted, "condition") || length(extracted) < length(wanted)
+      ) {
+        add_findings(finding(
+          "error",
+          "zip_unreadable",
+          source_of(p),
+          str_c(
+            "the ZIP file could not be extracted completely (",
+            if (inherits(extracted, "condition")) {
+              conditionMessage(extracted)
+            } else {
+              "fewer files than it lists"
+            },
+            "): download it again"
+          )
+        ))
+      }
+      walk_folder(inside, \(member) {
+        str_c(source_of(p), "!", str_remove(member, fixed(str_c(inside, "/"))))
+      })
     } else {
       tibble(path = p, source = source_of(p))
     }
-  }) |> list_rbind()
+  }) |>
+    list_rbind()
 }
 found <- walk_folder(csv_dir, \(p) str_remove(p, fixed(str_c(csv_dir, "/")))) |>
   mutate(
@@ -88,14 +161,40 @@ csvs <- found |> filter(is_csv)
 
 ```{r copies}
 # A name found more than once must hold the same bytes every time; a different content under one name stops that name.
+# The files of the other flow are found by name and are not opened: they have no hash.
 copies <- csvs |>
-  mutate(sha256 = map_chr(path, \(p) digest::digest(read_file_bytes(p), algo = "sha256", serialize = FALSE))) |>
-  summarise(instances = n(), contents = n_distinct(sha256), sha256 = first(sha256), path = first(path), sources = str_c(source, collapse = "; "), .by = file_name)
+  mutate(
+    other_flow = other_flow_names(file_name, specs, flow),
+    sha256 = map2_chr(path, other_flow, \(p, other) {
+      if (other) {
+        NA_character_
+      } else {
+        digest::digest(read_file_bytes(p), algo = "sha256", serialize = FALSE)
+      }
+    })
+  ) |>
+  summarise(
+    instances = n(),
+    contents = n_distinct(sha256, na.rm = TRUE),
+    sha256 = first(sha256),
+    path = first(path),
+    sources = str_c(source, collapse = "; "),
+    .by = file_name
+  )
 clash <- filter(copies, contents > 1)
-add_findings(finding(rep("error", nrow(clash)), rep("name_clash", nrow(clash)), clash$file_name,
-                     str_c("different content under one name, in: ", clash$sources)))
+add_findings(finding(
+  rep("error", nrow(clash)),
+  rep("name_clash", nrow(clash)),
+  clash$file_name,
+  str_c("different content under one name, in: ", clash$sources)
+))
 if (nrow(skipped_non_csv)) {
-  add_findings(finding("warning", "not_csv", skipped_non_csv$source, "not a CSV file: not read"))
+  add_findings(finding(
+    "warning",
+    "not_csv",
+    skipped_non_csv$source,
+    "not a CSV file: not read"
+  ))
 }
 ```
 
@@ -108,21 +207,47 @@ Each name is matched against the file rules of the spec of the year in it (`clas
 ```{r classify}
 classified <- classify_files(copies$file_name, specs)
 unknown <- classified |> filter(action == "error")
-add_findings(finding(rep("error", nrow(unknown)), rep("unexpected_file", nrow(unknown)), unknown$file_name, unknown$problem))
+add_findings(finding(
+  rep("error", nrow(unknown)),
+  rep("unexpected_file", nrow(unknown)),
+  unknown$file_name,
+  unknown$problem
+))
 chosen <- select_for_flow(classified, flow)
 plan <- copies |>
-  inner_join(select(chosen, file_name, file_year, id, assessment, product, release, embargoed, skip), by = "file_name") |>
+  inner_join(
+    select(
+      chosen,
+      file_name,
+      file_year,
+      id,
+      assessment,
+      product,
+      release,
+      embargoed,
+      skip
+    ),
+    by = "file_name"
+  ) |>
   mutate(
     school_year = map_chr(file_name, spec_year_for, specs = specs),
-    action = if_else(is.na(skip), "read", skip)
+    action = if_else(is.na(skip), "read", skip),
+    # a name that holds different bytes in different places is not read: which copy to use is not ours to guess
+    action = if_else(file_name %in% clash$file_name, "name clash", action)
   )
 ignored <- classified |> filter(action == "ignored")
 # every distinct name found, and what became of it
 inventory <- copies |>
-  left_join(select(classified, file_name, class = action, problem), by = "file_name") |>
+  left_join(
+    select(classified, file_name, class = action, problem),
+    by = "file_name"
+  ) |>
   left_join(select(chosen, file_name, skip), by = "file_name") |>
   transmute(
-    file_name, copies = as.integer(instances), sha256, sources,
+    file_name,
+    copies = as.integer(instances),
+    sha256,
+    sources,
     disposition = case_when(
       class == "error" ~ "not explained by the spec",
       class == "ignored" ~ "ignored by the spec",
@@ -133,10 +258,22 @@ inventory <- copies |>
   ) |>
   arrange(file_name)
 tibble(
-  what = c("read by this flow", "left to the other flow", "embargoed, final file exists", "ignored by the spec", "not explained by the spec"),
-  files = c(sum(plan$action == "read"), sum(plan$action == "other flow"), sum(plan$action == "a final file of the same name exists"),
-            nrow(ignored), nrow(unknown))
-) |> kable()
+  what = c(
+    "read by this flow",
+    "left to the other flow",
+    "embargoed, final file exists",
+    "ignored by the spec",
+    "not explained by the spec"
+  ),
+  files = c(
+    sum(plan$action == "read"),
+    sum(plan$action == "other flow"),
+    sum(plan$action == "a final file of the same name exists"),
+    nrow(ignored),
+    nrow(unknown)
+  )
+) |>
+  kable()
 ```
 
 ```{r unexpected}
@@ -157,7 +294,12 @@ if (nrow(ignored)) {
 read_plan <- filter(plan, action == "read")
 read_plan |>
   count(school_year, assessment, product) |>
-  pivot_wider(names_from = c(assessment, product), values_from = n, values_fill = 0, names_sep = " ") |>
+  pivot_wider(
+    names_from = c(assessment, product),
+    values_from = n,
+    values_fill = 0,
+    names_sep = " "
+  ) |>
   arrange(school_year) |>
   kable()
 ```
@@ -171,7 +313,9 @@ if (nrow(expected)) {
   cat("\n**Expected, and not found:**\n\n")
   kable(select(expected, severity, where, message))
 } else {
-  cat("\nEvery file rule read in one year is read in every year whose spec has it.\n")
+  cat(
+    "\nEvery file rule read in one year is read in every year whose spec has it.\n"
+  )
 }
 ```
 
@@ -182,22 +326,50 @@ parse and the header against the spec, and write `raw/<name>.parquet`.
 
 ```{r convert}
 # The raw files are rarely read: the strongest zstd level, and no column statistics (they only speed up filtered reads).
-write_raw_parquet <- function(x, path) arrow::write_parquet(x, path, compression = "zstd", compression_level = 19, write_statistics = FALSE)
+write_raw_parquet <- function(x, path) {
+  arrow::write_parquet(
+    x,
+    path,
+    compression = "zstd",
+    compression_level = 19,
+    write_statistics = FALSE
+  )
+}
 
-duplicates_of <- function(header, spec, id) tryCatch(duplicate_plan(header, spec, id), error = \(e) e)
+duplicates_of <- function(header, spec, id) {
+  tryCatch(duplicate_plan(header, spec, id), error = \(e) e)
+}
 by_year_spec <- specs_by(specs, "school_year")
 
 repair_names <- function(header) {
   header <- if_else(header == "", str_c("column_", seq_along(header)), header)
   occurrence <- ave(seq_along(header), str_to_lower(header), FUN = seq_along)
-  if_else(occurrence == 1, header, str_c(header, "_", occurrence - 1))
+  repaired <- if_else(
+    occurrence == 1,
+    header,
+    str_c(header, "_", occurrence - 1)
+  )
+  if (anyDuplicated(str_to_lower(repaired))) {
+    stop(
+      "the header still repeats a column name after numbering the repeats (",
+      str_c(
+        head(repaired[duplicated(str_to_lower(repaired))], 3),
+        collapse = ", "
+      ),
+      ")",
+      call. = FALSE
+    )
+  }
+  repaired
 }
 
-convert_one <- function(row) {
+convert_one_file <- function(row) {
   name <- row$file_name
   spec <- by_year_spec[[row$school_year]]
   problems <- list()
-  problem <- \(check, message) problems[[length(problems) + 1]] <<- finding("error", check, name, message)
+  problem <- \(check, message) {
+    problems[[length(problems) + 1]] <<- finding("error", check, name, message)
+  }
   bytes <- read_file_bytes(row$path)
   if (!length(bytes)) {
     problem("empty_file", "the file is empty")
@@ -206,9 +378,31 @@ convert_one <- function(row) {
   decoded <- decode_text(bytes)
   data <- parse_text(decoded$text)
   header <- names(data)
+  lines_in_text <- str_count(decoded$text, "\n") +
+    !str_detect(decoded$text, "\n$")
+  if (lines_in_text > nrow(data) + 1L) {
+    add_findings(finding(
+      "warning",
+      "line_count",
+      name,
+      str_c(
+        lines_in_text,
+        " lines hold ",
+        nrow(data) + 1L,
+        " rows with the header: cells with line breaks, or a quote that swallowed lines"
+      )
+    ))
+  }
   bad <- readr::problems(data)
   if (nrow(bad)) {
-    problem("rows_fit_header", str_c(n_distinct(bad$row), " row(s) do not have the header's number of cells, first at line ", min(bad$row)))
+    problem(
+      "rows_fit_header",
+      str_c(
+        n_distinct(bad$row),
+        " row(s) do not have the header's number of cells, first at line ",
+        min(bad$row)
+      )
+    )
   }
   # repeated header names: only those the spec declares, and the repeat must equal its keeper
   plan <- duplicates_of(header, spec, row$id)
@@ -217,52 +411,148 @@ convert_one <- function(row) {
   if (inherits(plan, "error")) {
     problem("duplicate_columns", conditionMessage(plan))
   } else if (nrow(plan)) {
-    same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) identical(data[[e]], data[[k]]))
+    same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) {
+      identical(data[[e]], data[[k]])
+    })
     if (any(!same)) {
-      problem("duplicate_columns", str_c("columns declared as repeats hold different values: ", str_c(plan$extra[!same], collapse = ", ")))
+      problem(
+        "duplicate_columns",
+        str_c(
+          "columns declared as repeats hold different values: ",
+          str_c(plan$extra[!same], collapse = ", ")
+        )
+      )
     }
     extras <- plan$extra_position[same]
-    keeper_of[plan$extra_position] <- plan$keeper
+    keeper_of[plan$extra_position[same]] <- plan$keeper[same]
   }
   kept_header <- if (length(extras)) header[-extras] else header
   status <- match_columns(kept_header, spec, row$id)
-  absent <- if (isTRUE(row$embargoed)) character() else absent_columns(kept_header, spec, row$id)
+  absent <- if (isTRUE(row$embargoed)) {
+    character()
+  } else {
+    absent_columns(kept_header, spec, row$id)
+  }
   if (any(status$status == "unmatched")) {
-    problem("columns_known", str_c("the spec does not explain: ", str_c(head(status$column[status$status == "unmatched"], 8), collapse = ", ")))
+    problem(
+      "columns_known",
+      str_c(
+        "the spec does not explain: ",
+        str_c(
+          head(status$column[status$status == "unmatched"], 8),
+          collapse = ", "
+        )
+      )
+    )
   }
   if (any(status$status == "duplicate")) {
-    problem("columns_known", str_c("produced by several families: ", str_c(head(status$column[status$status == "duplicate"], 8), collapse = ", ")))
+    problem(
+      "columns_known",
+      str_c(
+        "produced by several families: ",
+        str_c(
+          head(status$column[status$status == "duplicate"], 8),
+          collapse = ", "
+        )
+      )
+    )
   }
   if (length(absent)) {
-    problem("columns_known", str_c("the spec expects columns the header lacks: ", str_c(head(absent, 8), collapse = ", ")))
+    problem(
+      "columns_known",
+      str_c(
+        "the spec expects columns the header lacks: ",
+        str_c(head(absent, 8), collapse = ", ")
+      )
+    )
   }
   digit <- str_sub(row$release, -1)
   if (digit == "0") {
     hit <- header[map_lgl(data, \(x) any(x %in% SUPPRESSION_TOKENS))]
-    if (length(hit)) problem("suppression_token", str_c("unsuppressed file holds a suppression token in: ", str_c(head(hit, 8), collapse = ", ")))
+    if (length(hit)) {
+      problem(
+        "suppression_token",
+        str_c(
+          "unsuppressed file holds a suppression token in: ",
+          str_c(head(hit, 8), collapse = ", ")
+        )
+      )
+    }
   }
   marker_at <- which(str_to_lower(header) == "applysuppression")[1]
   marker <- if (is.na(marker_at)) NULL else data[[marker_at]]
   if (!is.null(marker) && any(!marker %in% c(digit, "-1", ""))) {
-    problem("release_marker", str_c("the file name says release ", digit, " but its ApplySuppression column holds ", str_c(setdiff(unique(marker), c(digit, "-1", "")), collapse = ", ")))
+    problem(
+      "release_marker",
+      str_c(
+        "the file name says release ",
+        digit,
+        " but its ApplySuppression column holds ",
+        str_c(setdiff(unique(marker), c(digit, "-1", "")), collapse = ", ")
+      )
+    )
   }
   column <- repair_names(header)
   names(data) <- column
-  target <- file.path(raw_dir, str_c(str_remove(name, "(?i)\\.csv$"), ".parquet"))
-  metadata <- list(eqao_file = name, eqao_sha256 = row$sha256, eqao_encoding = decoded$encoding, eqao_source = row$sources)
-  write_raw_parquet(arrow::arrow_table(data)$ReplaceSchemaMetadata(metadata), target)
+  target <- file.path(
+    raw_dir,
+    str_c(str_remove(name, "(?i)\\.csv$"), ".parquet")
+  )
+  metadata <- list(
+    eqao_file = name,
+    eqao_sha256 = row$sha256,
+    eqao_encoding = decoded$encoding,
+    eqao_source = row$sources
+  )
+  write_raw_parquet(
+    arrow::arrow_table(data)$ReplaceSchemaMetadata(metadata),
+    target
+  )
   list(
     problems = bind_rows(problems),
     file = tibble(
-      file_name = name, parquet = file.path("raw", basename(target)), rows = nrow(data), columns = ncol(data),
-      kept_columns = ncol(data) - length(extras), encoding = decoded$encoding, bytes = length(bytes)
+      file_name = name,
+      parquet = file.path("raw", basename(target)),
+      rows = nrow(data),
+      columns = ncol(data),
+      kept_columns = ncol(data) - length(extras),
+      encoding = decoded$encoding,
+      bytes = length(bytes)
     ),
     columns = tibble(
-      file_name = name, position = seq_along(header), header = header, column = column,
-      kept = as.integer(!seq_along(header) %in% extras), duplicate_of = keeper_of
+      file_name = name,
+      position = seq_along(header),
+      header = header,
+      column = column,
+      kept = as.integer(!seq_along(header) %in% extras),
+      duplicate_of = keeper_of
     ) |>
-      left_join(status |> rename(header = column), by = "header") |>
-      mutate(status = if_else(kept == 0L, "repeat", coalesce(status, "unmatched")), n_families = NULL)
+      left_join(
+        status |> rename(header = column) |> distinct(header, .keep_all = TRUE),
+        by = "header",
+        relationship = "many-to-one"
+      ) |>
+      mutate(
+        status = if_else(kept == 0L, "repeat", coalesce(status, "unmatched")),
+        n_families = NULL
+      )
+  )
+}
+
+# A file that cannot be converted is a finding that names it; the others are still converted.
+convert_one <- function(row) {
+  tryCatch(
+    convert_one_file(row),
+    error = \(e) {
+      list(
+        problems = finding(
+          "error",
+          "convert_failed",
+          row$file_name,
+          conditionMessage(e)
+        )
+      )
+    }
   )
 }
 
@@ -275,18 +565,46 @@ add_findings(list_rbind(map(converted, "problems")))
 ```
 
 ```{r inventory}
-no_files <- tibble(file_name = character(), parquet = character(), rows = integer(), columns = integer(), kept_columns = integer(),
-                   encoding = character(), bytes = numeric())
-no_columns <- tibble(file_name = character(), position = integer(), header = character(), column = character(), kept = integer(),
-                     duplicate_of = character(), status = character())
+no_files <- tibble(
+  file_name = character(),
+  parquet = character(),
+  rows = integer(),
+  columns = integer(),
+  kept_columns = integer(),
+  encoding = character(),
+  bytes = numeric()
+)
+no_columns <- tibble(
+  file_name = character(),
+  position = integer(),
+  header = character(),
+  column = character(),
+  kept = integer(),
+  duplicate_of = character(),
+  status = character()
+)
 files_read <- bind_rows(no_files, list_rbind(map(converted, "file"))) |>
   left_join(
-    select(read_plan, file_name, school_year, file_year, id, assessment, product, release, embargoed, instances, sha256, sources),
+    select(
+      read_plan,
+      file_name,
+      school_year,
+      file_year,
+      id,
+      assessment,
+      product,
+      release,
+      embargoed,
+      instances,
+      sha256,
+      sources
+    ),
     by = "file_name"
   ) |>
   mutate(
     release = unname(RELEASE_LABELS[str_sub(release, -1)]),
-    is_provisional = as.integer(embargoed), copies = as.integer(instances),
+    is_provisional = as.integer(embargoed),
+    copies = as.integer(instances),
     # raw/ holds one file per name, so a file's `instances` is 1; the copies found are in `copies`
     instances = 1L
   ) |>
@@ -294,10 +612,24 @@ files_read <- bind_rows(no_files, list_rbind(map(converted, "file"))) |>
 columns_read <- bind_rows(no_columns, list_rbind(map(converted, "columns"))) |>
   left_join(select(read_plan, file_name, school_year, id), by = "file_name") |>
   mutate(
-    eqao_text = pmap_chr(list(school_year, id, header), \(year, id, header) by_year_spec[[year]]$source_text[[id]][[header]] %||% NA_character_),
+    eqao_text = pmap_chr(list(school_year, id, header), \(year, id, header) {
+      by_year_spec[[year]]$source_text[[id]][[header]] %||% NA_character_
+    }),
     documented = as.integer(!is.na(eqao_text))
   ) |>
-  select(file_name, position, header, column, kept, duplicate_of, status, school_year, file_id = id, eqao_text, documented)
+  select(
+    file_name,
+    position,
+    header,
+    column,
+    kept,
+    duplicate_of,
+    status,
+    school_year,
+    file_id = id,
+    eqao_text,
+    documented
+  )
 ```
 
 `r nrow(files_read)` file(s) written to `raw/`, `r format(sum(files_read$rows), big.mark = ",")` rows,
@@ -307,7 +639,12 @@ columns_read <- bind_rows(no_columns, list_rbind(map(converted, "columns"))) |>
 
 ```{r health}
 files_read |>
-  summarise(files = n(), rows = sum(rows), columns_max = max(columns), .by = c(school_year, assessment, product, release)) |>
+  summarise(
+    files = n(),
+    rows = sum(rows),
+    columns_max = max(columns),
+    .by = c(school_year, assessment, product, release)
+  ) |>
   arrange(school_year, assessment, product) |>
   kable(format.args = list(big.mark = ","))
 ```
@@ -319,8 +656,13 @@ files_read |> count(encoding, name = "files") |> kable()
 ```{r health-columns}
 columns_read |>
   summarise(
-    columns = n(), kept_columns = sum(kept), repeats_dropped = sum(kept == 0L), not_in_spec = sum(status == "unmatched"),
-    with_eqao_text = sum(documented[kept == 1L]), without_eqao_text = sum(documented[kept == 1L] == 0L), .by = school_year
+    columns = n(),
+    kept_columns = sum(kept),
+    repeats_dropped = sum(kept == 0L),
+    not_in_spec = sum(status == "unmatched"),
+    with_eqao_text = sum(documented[kept == 1L]),
+    without_eqao_text = sum(documented[kept == 1L] == 0L),
+    .by = school_year
   ) |>
   arrange(school_year) |>
   kable()
@@ -351,17 +693,56 @@ unlink(c(db_file, str_c(db_file, ".wal")))
 con <- DBI::dbConnect(duckdb::duckdb(), db_file)
 # the views name their parquet files relative to the dataset folder: set that folder as DuckDB's search path to
 # open them from anywhere (the stage 2 document and the example analyses do)
-invisible(DBI::dbExecute(con, str_c("set file_search_path = ", sql_text(data_dir))))
+invisible(DBI::dbExecute(
+  con,
+  str_c("set file_search_path = ", sql_text(data_dir))
+))
 invisible(DBI::dbExecute(con, "create schema raw"))
 views <- c(files_read$file_name, "_files", "_columns", "_inventory")
 walk(views, \(name) {
   stem <- str_remove(name, "(?i)\\.csv$")
-  invisible(DBI::dbExecute(con, str_c("create view raw.", sql_name(stem), " as select * from read_parquet(", sql_text(str_c("raw/", stem, ".parquet")), ")")))
+  invisible(DBI::dbExecute(
+    con,
+    str_c(
+      "create view raw.",
+      sql_name(stem),
+      " as select * from read_parquet(",
+      sql_text(str_c("raw/", stem, ".parquet")),
+      ")"
+    )
+  ))
 })
-invisible(DBI::dbExecute(con, str_c("comment on view raw._files is ", sql_text("One row per CSV file converted: what it is (school year, assessment, product, release), its rows, columns, bytes, SHA-256 and encoding."))))
-invisible(DBI::dbExecute(con, str_c("comment on view raw._inventory is ", sql_text("One row per distinct file name found under the folder of CSVs and ZIPs: its copies, SHA-256, where it was, and what became of it (read, left to the other flow, ignored by the spec, not explained by the spec)."))))
-invisible(DBI::dbExecute(con, str_c("comment on view raw._columns is ", sql_text("One row per column of every raw file: its position, the header as written, the name it has in the parquet file, whether the spec maps it, and EQAO's own wording of it (eqao_text)."))))
-tables <- DBI::dbGetQuery(con, "select count(*) as views from duckdb_views() where schema_name = 'raw'")
+invisible(DBI::dbExecute(
+  con,
+  str_c(
+    "comment on view raw._files is ",
+    sql_text(
+      "One row per CSV file converted: what it is (school year, assessment, product, release), its rows, columns, bytes, SHA-256 and encoding."
+    )
+  )
+))
+invisible(DBI::dbExecute(
+  con,
+  str_c(
+    "comment on view raw._inventory is ",
+    sql_text(
+      "One row per distinct file name found under the folder of CSVs and ZIPs: its copies, SHA-256, where it was, and what became of it (read, left to the other flow, ignored by the spec, not explained by the spec)."
+    )
+  )
+))
+invisible(DBI::dbExecute(
+  con,
+  str_c(
+    "comment on view raw._columns is ",
+    sql_text(
+      "One row per column of every raw file: its position, the header as written, the name it has in the parquet file, whether the spec maps it, and EQAO's own wording of it (eqao_text)."
+    )
+  )
+))
+tables <- DBI::dbGetQuery(
+  con,
+  "select count(*) as views from duckdb_views() where schema_name = 'raw'"
+)
 DBI::dbDisconnect(con, shutdown = TRUE)
 ```
 
@@ -375,9 +756,17 @@ An analyst's own script can read `raw/<name>.parquet` directly.
 errors <- filter(findings, severity == "error")
 warnings <- filter(findings, severity == "warning")
 status <- if (nrow(errors)) "ERRORS" else "OK"
-# line 1 is the verdict, line 2 the flow, line 3 the minutes the document took (the build page reads all three)
-writeLines(c(status, flow, round(as.numeric(difftime(Sys.time(), started, units = "mins")), 1)), file.path(raw_dir, "_status.txt"))
+# the findings first: a status that says OK is the last thing written
 arrow::write_parquet(findings, file.path(raw_dir, "_findings.parquet"))
+# line 1 is the verdict, line 2 the flow, line 3 the minutes the document took (the build page reads all three)
+writeLines(
+  c(
+    status,
+    flow,
+    round(as.numeric(difftime(Sys.time(), started, units = "mins")), 1)
+  ),
+  file.path(raw_dir, "_status.txt")
+)
 ```
 
 **`r status`**: `r nrow(errors)` error(s), `r nrow(warnings)` warning(s), `r nrow(files_read)` file(s) written.

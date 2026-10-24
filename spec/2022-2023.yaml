@@ -102,7 +102,7 @@ id_columns:
 # One entry per source column: output name, or {name, labels, na}. `na` lists sentinel tokens that mean "no value". File blocks list
 # the ones they contain under `students`. Free-text identifiers are kept as read (the restricted flow keeps every column).
 student_fields:
-  StudentID: student_id
+  StudentID: eqao_yearly_student_id
   TestTaker_ID: {name: test_taker_id, na: ['-1']}
   Administration: {name: administration, labels: administration}
   Alternative_version: {name: alternative_version, labels: yes_no_unknown}
@@ -182,7 +182,7 @@ label_order:
   frequency_3pt: {'1': 1, '2': 2, '3': 3}
   isd_frequency_3pt: {'1': 1, '2': 2, '3': 3}
 
-# Student tables: codes that mean "no value". The cell becomes NA and the code's label is kept as its reason (student_missing, *_na_reason columns).
+# Student tables: codes that mean "no value". The cell becomes NA and the code's label is kept as its reason (student_missing_reasons, *_na_reason columns).
 no_value_tokens: {isd_level: [W, P], level_g36: [A, W, 'W or/ou R', Q, X, NFP]}   # further codes of one label set: the codes of a level that are not a level
 
 label_sets:                          # source token -> readable label. Quote Yes/No: bare they are YAML booleans.

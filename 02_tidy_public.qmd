@@ -9,7 +9,6 @@ execute:
 params:
   flow: public
   spec: "spec"
-  view_files: true
 ---
 
 {{< include _02_tidy.qmd >}}

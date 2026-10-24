@@ -36,7 +36,7 @@ dictionary:
       sha256: 'SHA-256 of the file bytes, to tell two files of one name apart.'
       encoding: 'Text encoding the file was decoded from.'
   source_dictionary:
-    description: 'Look up a raw EQAO column: one row per source column the spec maps, in each school year and file rule, with the tidy table, indicator and coordinates it becomes and EQAO''s own wording of it. Holds no data. Compare years with a self-join on assessment, product, eligibility and source_column; file_id can change between years.'
+    description: 'Look up a raw EQAO column: one row per source column the spec maps. For each school year and file rule it gives the tidy table, indicator and coordinates it becomes and EQAO''s own wording of it. Holds no data. Compare years with a self-join on assessment, product, eligibility and source_column; file_id can change between years.'
     columns:
       school_year: 'School year of the spec and of the file rule.'
       file_id: 'The spec''s id of the file rule the column belongs to (g3_main_1, g10_pe_sq_2, ...). Ids can differ between years; compare years by assessment, product and eligibility.'
@@ -45,7 +45,7 @@ dictionary:
       product: 'What the file holds (achievement, student_questionnaire, strands_skills, isd, cohort, ...).'
       eligibility: 'first_time_eligible or previously_eligible for the Grade 10 files that are split that way; none otherwise.'
       role: 'id: identifies the row or its organization; value: a number or answer the column publishes (results and the student tables); student: a student field; dropped: read and deliberately not kept (a release marker).'
-      tidy_table: 'The tidy table the column''s values go to (results, students, student_results, student_answers).'
+      tidy_table: 'The tidy table the column''s values go to: results (for results and published_cells), students (student_attempts or student_cohort_records, by product), student_results (student_results, student_prior_grade_results or student_cohort_results), student_answers.'
       indicator: 'What the column becomes: the indicator in results, the column in a student table, or the name of the id column; none for a dropped column.'
       label_set: 'Name of the label set that turns the column''s codes into readable values (rows of label_codes); none where the column has no codes.'
       subject: 'Subject of the column as in the tidy tables (reading, writing, mathematics, ...); none where the column has none.'
@@ -62,9 +62,9 @@ dictionary:
       label_set: 'Name of the label set.'
       code: 'The code as written in EQAO''s files.'
       label: 'The readable label the code becomes in the tidy tables.'
-  results:
-    description: 'One published cell: one organisation, school year, assessment, indicator, subgroup and category, with its count and percent side by side (and the strands-and-skills statistics in the SS files). A row is unique on school_year, release, assessment, product, org_level, org_id, board_mident, school_mident, school_level, grade, eligibility, administration, subject, reporting_window, indicator, subgroup, from_category and category; none of these is ever empty. Every value column has a _na_reason column that is never empty: none where the value is present, otherwise why it is missing.'
-    columns:
+  published_cells:
+    description: 'Every row of results plus the prior-year rows, and the columns that say where a row was read from. These are the rows that repeat the figures of the two earlier years that EQAO prints beside the current ones (reporting_window last_year and two_years_ago), and the columns data_year, reporting_window, source_file, also_in and source_columns. results is this table where reporting_window is current, without those columns. Adding or comparing across years with this table counts a year more than once; use results for that.'
+    columns: &results_columns
       school_year: 'School year of the file, e.g. 2024-2025.'
       data_year: 'The school year the cell describes. Equals school_year except for the prior-year columns (reporting_window last_year, two_years_ago), where it is one or two years earlier, so filtering on data_year lines a figure up with the same year''s own file.'
       assessment: 'Assessment of the file: G3, G6, G9 or G10 (the Grade 10 OSSLT), TQ (teacher questionnaire) or PQ (principal questionnaire). This is the column that says which grade a result is for.'
@@ -112,20 +112,46 @@ dictionary:
       source_file: 'Name of the file the row was read from (the first by name when several hold it).'
       also_in: 'Other files that held numbers of this cell, equal where they overlap (separated by |); empty when there were none.'
       source_columns: 'EQAO source column(s) that gave the row''s values (separated by |), count first.'
-  student_results:
-    description: 'One attempt by subject, or by prior-grade result: participation, exemption and achievement level (restricted flow only).'
+  results:
+    description: 'The main table to query: the cells EQAO published for the school year of each file. A row is one organisation, school year, assessment, indicator, subgroup and category, with its count and percent side by side (and the strands-and-skills statistics in the SS files).'
+    columns: *results_columns
+  published_numbers:
+    description: 'One row per published number, the value columns of published_cells stacked into one. The count, percent and strands-and-skills statistics become one value column, and stat names which it is. A value column EQAO does not publish for a cell (reason not_in_source) gives no row. For questions about every number whatever its kind: how many are suppressed, do the two releases agree. The text statistic middle50_pct_correct is not included.'
     columns:
+      source_columns: 'The EQAO source column(s) that gave the cell''s values (separated by |), as in published_cells; the column of this number is the one for its stat.'
+      stat: 'Which value column of published_cells the number is: count, percent, avg_pct_correct, ...'
+      value: 'The number; empty where na_reason is not none.'
+      na_reason: 'Why value is empty (not_reported, no_data, below_one_percent, not_applicable); none when it is present.'
+  schools:
+    description: 'One row per school and school year found in published_cells: its Mident number, its name and its board. A lookup for names and for counting schools. A name spelled two ways in one year gives the last in alphabetical order.'
+    columns:
+      school_mident: 'EQAO''s Mident number of the school, as written.'
+  boards:
+    description: 'One row per board and school year found in published_cells: its Mident number, its name and how many of its schools have rows that year.'
+    columns:
+      board_mident: 'EQAO''s Mident number of the board, as written.'
+      schools: 'Number of the board''s schools with at least one row in published_cells that year.'
+  coverage:
+    description: 'One row per school year, assessment, product and release: how many files and cells were read and how many organisations published_cells holds. A combination with no row was not loaded: pivot it by school_year to see the holes.'
+    columns:
+      files: 'Number of source files that gave rows.'
+      cells: 'Number of rows of published_cells.'
+      organisations: 'Number of distinct organisations (province, boards, schools) with rows.'
+  student_prior_grade_results:
+    description: 'The results a later file carries from an earlier grade (its Prior_G3_ and Prior_G6_ columns): one row per attempt, subject and earlier grade. A carried row belongs to the attempt of the file that carries it, so its school year, board and school are those of the later file, not of the year the result was written (year_written). The level of a carried result is back-filled from the student''s own record of that grade where that is held (see level_source). The result of a record''s own grade is in student_results: counting students for a year from this table counts a student again in each later year.'
+    columns: &student_results_columns
       school_year: 'School year of the file, e.g. 2024-2025.'
       assessment: 'Assessment: G3, G6, G9, G10 (G36 where the ISD file holds Grade 3 and Grade 6 together).'
-      product: 'Kind of file the record comes from, as named by the spec''s file rules. isd: the student-level file of an assessment (EQAO''s `_ISD_SQ_` file: results and questionnaire answers). isd_cohort: the student-level cohort file (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one). The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), so those students are in the table twice, once per product. Filter on product = isd to count students or attempts (the view student_current_results does), and on product = isd_cohort only to read what the cohort file adds.'
+      product: 'Kind of file the record comes from, as named by the spec''s file rules: isd (EQAO''s `_ISD_SQ_` file: results and questionnaire answers) in student_attempts, student_results, student_prior_grade_results and student_answers; isd_cohort (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one) in student_cohort_records and student_cohort_results. The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), which is why they are tables of their own: a student is one row of student_attempts per attempt.'
       release: 'unsuppressed, read from the source file name; student-level files exist in the restricted flow only.'
-      student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on students.student_oen.'
-      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, student_id, administration and grade joined with /).'
+      eqao_yearly_student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on student_attempts.student_oen.'
+      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, eqao_yearly_student_id, administration and grade joined with /).'
       administration: 'Administration the attempt belongs to (fall, winter, spring or overall where the file has one); `none` where the file has none, never empty.'
       grade: 'Grade of the student''s record (Grade 3 and 6 ISD files); `none` where the file carries none, never empty.'
       subject: 'reading, writing, mathematics, literacy or overall: the subject the result belongs to.'
       result_grade: 'Grade the result belongs to (3, 6, 9, 10); for Grade 3 and 6 ISD files the student''s own grade, for prior-grade columns the earlier grade.'
-      is_prior_grade: '1 for a result carried from an earlier grade (the Prior_G3_ and Prior_G6_ columns), 0 for the result of the grade the record is for. Every record has the prior-grade rows its file lists, empty or not (a Grade 3 record has empty ones), so filter on 0 to get one result per attempt and subject. A carried row has its level back-filled from the student''s own record of that grade where that is held (see level_source), so it is as complete as the data allows.'
+      is_prior_grade: '1 for a result carried from an earlier grade (the Prior_G3_ and Prior_G6_ columns), 0 for the result of the grade the record is for. Every record has the prior-grade rows its file lists, empty or not (a Grade 3 record has empty ones). A carried row has its level back-filled from the student''s own record of that grade where that is held (see level_source). student_results holds the rows with 0 and has no such column.'
+      year_written: 'The school year the result was written, e.g. 2023-2024. For a result of the record''s own grade it is school_year; for a carried result it is inferred: the file''s school year minus the record''s grade less result_grade. Empty where the grade of the record is not known. student_results has no such column: its results are written in school_year.'
       level_order: 'The level as a number (below_level_1 = 0, level_1 = 1 ... level_4 = 4); empty where level is empty. Use it to sort, average or correlate levels.'
       include_school: 'Whether the student counts in the school''s aggregate reports (EQAO''s SchoolInclude, labels as EQAO states the codes): included; excluded_not_eligible (does not meet EQAO''s criteria for inclusion); excluded_not_fully_participating; included_as_no_data_case_2 to _4 (counted, as no data or absent, in a withheld case); excluded_post_reporting_update (Grade 10). A student can have a result and not count for the school: to reproduce a published school figure keep the rows with included (and the no-data cases in the denominator).'
       include_board: 'Whether the student counts in the board''s aggregate reports (EQAO''s BoardInclude); same values as include_school. A student can count for the board and not for the school.'
@@ -144,15 +170,21 @@ dictionary:
       osslt_outcome: 'Grade 10: the OSSLT outcome (successful, not yet successful, deferred, ...).'
       osslt_outcome_na_reason: 'Why osslt_outcome is empty, where EQAO''s code says so (the label of the code: missing); none when osslt_outcome has a value, empty when the source cell was empty, not_in_source when the file has no such column for the row. Never empty.'
       osslt_scale_score: 'Grade 10: the OSSLT scale score as written by EQAO.'
+  student_results:
+    description: 'One result of the record''s own grade: participation, exemption and achievement level, by attempt and subject. The table to query for results of students. Results carried from an earlier grade by a later file are in student_prior_grade_results, not here, so a student counts once for the year the result was written.'
+    columns: *student_results_columns
+  student_cohort_results:
+    description: 'The results of the cohort files (product isd_cohort), the same students as student_results with the level of the earlier grade beside the current one: one row per attempt, subject and result grade, with is_prior_grade 1 for the earlier grade. Read it for the cohort levels; count students in student_results.'
+    columns: *student_results_columns
   student_answers:
-    description: 'One attempt by questionnaire item: the response code and its label (restricted flow only).'
+    description: 'One attempt by questionnaire item: the response code and its label.'
     columns:
       school_year: 'School year of the file, e.g. 2024-2025.'
       assessment: 'Assessment: G3, G6, G9, G10 (G36 where the ISD file holds Grade 3 and Grade 6 together).'
-      product: 'Kind of file the record comes from, as named by the spec''s file rules. isd: the student-level file of an assessment (EQAO''s `_ISD_SQ_` file: results and questionnaire answers). isd_cohort: the student-level cohort file (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one). The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), so those students are in the table twice, once per product. Filter on product = isd to count students or attempts (the view student_current_results does), and on product = isd_cohort only to read what the cohort file adds.'
+      product: 'Kind of file the record comes from, as named by the spec''s file rules: isd (EQAO''s `_ISD_SQ_` file: results and questionnaire answers) in student_attempts, student_results, student_prior_grade_results and student_answers; isd_cohort (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one) in student_cohort_records and student_cohort_results. The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), which is why they are tables of their own: a student is one row of student_attempts per attempt.'
       release: 'unsuppressed, read from the source file name; student-level files exist in the restricted flow only.'
-      student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on students.student_oen.'
-      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, student_id, administration and grade joined with /).'
+      eqao_yearly_student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on student_attempts.student_oen.'
+      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, eqao_yearly_student_id, administration and grade joined with /).'
       administration: 'Administration the attempt belongs to (fall, winter, spring or overall where the file has one); `none` where the file has none, never empty.'
       grade: 'Grade of the student''s record (Grade 3 and 6 ISD files); `none` where the file carries none, never empty.'
       question: 'The questionnaire item (source column name in snake_case), e.g. good_at_computers.'
@@ -160,15 +192,22 @@ dictionary:
       response_code: 'The code the answer has in the source file, as written; empty when the source cell was empty.'
       response_order: 'Position of the response on its scale (1 = lowest, for example never, strongly disagree or disagree); empty where response is empty. Sort and compare on this, never on the response text.'
       response_na_reason: 'Why response is empty: the label of EQAO''s code (missing_unknown, no_data, not_administered), or empty when the source cell was empty; none when there is an answer. Never empty.'
+  student_attempts:
+    description: 'One test attempt by one student in a student-level file (product isd): identity, demographics and accommodations. The table to count students and attempts from; is_counted_attempt says which attempt counts when a student wrote more than once. The cohort-file records are in student_cohort_records.'
+    columns:
+      is_counted_attempt: '1 for the attempt that counts when a student wrote more than once. Grade 10 (fall and spring): the attempt EQAO''s active_record marks as included, 0 for the other and for an attempt with no active_record. Every attempt of the other assessments is 1. Count students with is_counted_attempt = 1.'
+  student_cohort_records:
+    description: 'One record of a student-level cohort file (product isd_cohort, Grades 6 and 9 of 2024-25): the same students as student_attempts, from the file that has the level of the earlier grade beside the current one (student_cohort_results). Not a table to count students from.'
+    columns: {}
   students:
-    description: 'One test attempt by one student: identity, demographics and accommodations (restricted flow only; from the ISD files).'
+    description: 'The columns of the student records, described once for student_attempts and student_cohort_records (this is not a table of the dataset).'
     columns:
       school_year: 'School year of the file, e.g. 2024-2025.'
       assessment: 'Assessment: G3, G6, G9, G10 (G36 where the ISD file holds Grade 3 and Grade 6 together).'
-      product: 'Kind of file the record comes from, as named by the spec''s file rules. isd: the student-level file of an assessment (EQAO''s `_ISD_SQ_` file: results and questionnaire answers). isd_cohort: the student-level cohort file (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one). The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), so those students are in the table twice, once per product. Filter on product = isd to count students or attempts (the view student_current_results does), and on product = isd_cohort only to read what the cohort file adds.'
+      product: 'Kind of file the record comes from, as named by the spec''s file rules: isd (EQAO''s `_ISD_SQ_` file: results and questionnaire answers) in student_attempts, student_results, student_prior_grade_results and student_answers; isd_cohort (EQAO''s `_ISD_Cohort_` file, Grades 6 and 9 of 2024-25 only: the level of the earlier grade beside the current one) in student_cohort_records and student_cohort_results. The cohort files hold exactly the students of the isd files of that year (observed 2026-10: Grade 9 6,745 of 6,745, Grade 6 6,379 of 6,379), which is why they are tables of their own: a student is one row of student_attempts per attempt.'
       release: 'unsuppressed, read from the source file name; student-level files exist in the restricted flow only.'
-      student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on students.student_oen.'
-      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, student_id, administration and grade joined with /).'
+      eqao_yearly_student_id: 'EQAO''s encrypted student identifier (StudentID). It is not the same from year to year (observed 2026-10: 4% of students matched by OEN in two years carry the same StudentID): to follow a student across years join on student_attempts.student_oen.'
+      attempt_id: 'One value per test attempt, the same in every student table, so they join on this column alone (school year, assessment, product, release, eqao_yearly_student_id, administration and grade joined with /).'
       administration: 'Administration the attempt belongs to (fall, winter, spring or overall where the file has one); `none` where the file has none, never empty.'
       grade: 'Grade of the student''s record (Grade 3 and 6 ISD files); `none` where the file carries none, never empty.'
       language: 'Language of the file (english); EQAO''s Language column.'
@@ -253,10 +292,49 @@ dictionary:
       iprc_speech: 'Whether the student has the speech exceptionality identified by an IPRC (2021-22 files carry one yes/no column per exceptionality).'
       iprc_language: 'Whether the student has the language exceptionality identified by an IPRC (2021-22 files carry one yes/no column per exceptionality).'
       iprc_learning: 'Whether the student has the learning exceptionality identified by an IPRC (2021-22 files carry one yes/no column per exceptionality).'
-  student_missing:
-    description: 'One cell of the students table that EQAO filled with a code meaning "no value": the cell is empty in students and its reason is here (restricted flow only). An empty students cell with no row here was empty in the source, or its column is not in that year''s file.'
+  student_missing_reasons:
+    description: 'One cell of student_attempts or student_cohort_records that EQAO filled with a code meaning "no value": the cell is empty there and its reason is here. An empty cell with no row here was empty in the source, or its column is not in that year''s file.'
     columns:
       school_year: 'School year of the file, e.g. 2024-2025.'
-      attempt_id: 'The attempt, as in students.'
-      column_name: 'Name of the students column whose cell is empty.'
+      attempt_id: 'The attempt, as in student_attempts and student_cohort_records.'
+      column_name: 'Name of the column of student_attempts or student_cohort_records whose cell is empty.'
       reason: 'The label of EQAO''s code: missing_unknown (the code -1), not_applicable, blank_or_ambiguous, ...'
+
+# The analysis tables: one table per organisation level of each family, named <level>_<family> (school_achievement, board_achievement, ...).
+# Each family is described once here; {level} is the level. A column the table takes from published_cells keeps that table's wording unless it
+# is described below.
+analysis_families:
+  achievement:
+    description: 'How all students did at the {level} level: one row per {level}, school year, assessment, subject and outcome. The outcome is the level reached (below_level_1 to level_4 in Grades 3, 6 and 9) or successful / not_yet_successful (Grade 10, the OSSLT, both administrations together). Counts and percents are of the students with a result (fully_participating_count): the outcomes of one {level}, school year, assessment and subject add up to it, except where a number is withheld. The share that met the standard (levels 3 and 4) is not a row here: it is in {level}_met_standard. Student groups are in {level}_achievement_by_group. The fall and spring administrations of Grade 10 are in published_cells. The numbers of a {level} are the ones EQAO published for it: do not add up the rows of its schools or boards to get them, because withheld numbers are missing from those rows.'
+    columns: &achievement_columns
+      assessment: 'The assessment the results are for: G3, G6, G9 or G10 (the Grade 10 OSSLT). This is the column that says which grade.'
+      eligibility: 'Grade 10 only: first_time_eligible or previously_eligible; `none` for the other assessments, never empty.'
+      subject: 'reading, writing or mathematics (Grade 9: mathematics only); literacy for the Grade 10 OSSLT, which has no subjects.'
+      outcome: 'What the row counts: the level reached (below_level_1, level_1, level_2, level_3, level_4) or, for Grade 10, successful or not_yet_successful. below_level_1 is EQAO''s NE1 (not enough evidence for level 1).'
+      outcome_order: 'Position of the outcome on the level scale (below_level_1 = 0 to level_4 = 4); empty for the Grade 10 outcomes. Sort on this, never on the outcome text.'
+      count: 'Number of fully participating students with this outcome; a whole number, empty where count_na_reason says why.'
+      percent: 'The percent EQAO publishes for the outcome, from 0 to 100; empty where percent_na_reason says why. Its base is the one in EQAO''s definition of the column (the fully participating students; for the Grade 10 outcome the fully participating eligible students from 2023-24, the eligible students before).'
+      fully_participating_count: 'Number of fully participating students (those with an achievement level; Grade 10: with an outcome) that count and percent are of; the same on every row of the group. Do not add it up over the rows of one group: it is the base, not another outcome. Empty where fully_participating_count_na_reason says why.'
+      fully_participating_count_na_reason: 'Why fully_participating_count is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent, not_applicable, or not_in_source (EQAO publishes no such number for this row); none when it is present. Never empty.'
+  achievement_by_group:
+    description: 'How student groups did at the {level} level: one row per {level}, school year, assessment, subject, student group (subgroup) and outcome, as in {level}_achievement. The groups overlap (a girl can also be an English language learner), so rows of different groups must not be added up; for all students use {level}_achievement. Counts and percents are of the group''s students with a result (fully_participating_count).'
+    columns:
+      <<: *achievement_columns
+      subgroup: 'The student group the row is for: male, female, english_language_learner (from 2023-24 in Grades 3 and 6 EQAO includes French language learners), special_education_needs (gifted excluded), french_immersion, accommodated_iep_only, accommodated_iep_and_iprc and, in Grade 10, academic_course, applied_course, locally_developed_course, esl_eld_course and other_course. Never `all`: all students are in {level}_achievement.'
+  met_standard:
+    description: 'The share of all students that met the provincial standard at the {level} level: one row per {level}, school year, assessment and subject. Met the standard is level 3 or 4 in Grades 3, 6 and 9 and successful on the OSSLT in Grade 10 (both administrations together). The counts and percents are of the students with a result (fully_participating_count). The levels behind it are in {level}_achievement, student groups in {level}_met_standard_by_group.'
+    columns: &met_standard_columns
+      assessment: 'The assessment the results are for: G3, G6, G9 or G10 (the Grade 10 OSSLT). This is the column that says which grade.'
+      eligibility: 'Grade 10 only: first_time_eligible or previously_eligible; `none` for the other assessments, never empty.'
+      subject: 'reading, writing or mathematics (Grade 9: mathematics only); literacy for the Grade 10 OSSLT, which has no subjects.'
+      met_standard_count: 'Number of fully participating students who met the standard (level 3 or 4; Grade 10: successful); empty where met_standard_count_na_reason says why.'
+      met_standard_count_na_reason: 'Why met_standard_count is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent, not_applicable, or not_in_source (EQAO publishes no such number for this row); none when it is present. Never empty.'
+      met_standard_percent: 'The percent who met the standard, from 0 to 100, as EQAO publishes it: of the fully participating students (Grade 10: of the fully participating eligible students from 2023-24, the eligible students before); empty where met_standard_percent_na_reason says why.'
+      met_standard_percent_na_reason: 'Why met_standard_percent is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent, not_applicable, or not_in_source (EQAO publishes no such number for this row); none when it is present. Never empty.'
+      fully_participating_count: 'Number of fully participating students (those with an achievement level; Grade 10: with an outcome) that the count and percent are of. Empty where fully_participating_count_na_reason says why.'
+      fully_participating_count_na_reason: 'Why fully_participating_count is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent, not_applicable, or not_in_source (EQAO publishes no such number for this row); none when it is present. Never empty.'
+  met_standard_by_group:
+    description: 'The share of student groups that met the provincial standard at the {level} level: one row per {level}, school year, assessment, subject and student group (subgroup), as in {level}_met_standard. The groups overlap, so rows of different groups must not be added up; for all students use {level}_met_standard.'
+    columns:
+      <<: *met_standard_columns
+      subgroup: 'The student group the row is for: male, female, english_language_learner, special_education_needs (gifted excluded), french_immersion, accommodated_iep_only, accommodated_iep_and_iprc and, in Grade 10, academic_course, applied_course, locally_developed_course, esl_eld_course and other_course. Never `all`: all students are in {level}_met_standard.'

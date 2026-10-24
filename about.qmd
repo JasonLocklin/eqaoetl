@@ -7,17 +7,23 @@ stage keeps every cell of every CSV exactly as written, as a parquet file; the s
 checks, and builds the database. Each of the four build documents (two stages, public and restricted) explains what it does and ends with a **Verdict** on
 the health of the run, so the reports are the audit of the run.
 
+## What "tidy data" means
+
+Tidy data is a way of laying out a table so that analysis is simple: each variable is a column, each observation is a row, and each kind of observation has its own table.
+EQAO's files are wide: a column for every combination of subject, student group and level, so the column names carry values. Here those names become values of
+columns such as `indicator`, `subject`, `subgroup` and `category`, and a figure is one row of `results`. You filter on the values instead of choosing columns by name, and the
+dictionary lists the values. Hadley Wickham's paper [Tidy Data](https://www.jstatsoft.org/article/view/v059i10) (Journal of Statistical Software, 2014) explains the idea, and
+[R for Data Science, chapter "Data tidying"](https://r4ds.hadley.nz/data-tidy.html) shows how to work with it in the tidyverse.
+
+## Further reading
+
+- Parquet: [the format](https://parquet.apache.org/docs/) and, for R, the [arrow package](https://arrow.apache.org/docs/r/).
+- DuckDB: the [documentation](https://duckdb.org/docs/) and its [R client](https://duckdb.org/docs/stable/clients/r).
+- EQAO: [eqao.com](https://www.eqao.com/), the source of the files and of their definitions.
+
 ## How the dataset is built
 
-```{mermaid}
-%%| fig-align: center
-%%{init: {'themeVariables': {'fontSize':'18px'}}}%%
-flowchart LR
-  classDef a fill:#f3f3f3,stroke:#999,color:#333
-  classDef t fill:#951B1E,stroke:#951B1E,color:#fff
-  classDef v fill:#FFF6DC,stroke:#C8A24A,color:#5a4a1a
-  A["EQAO files<br/>CSV, ZIP"]:::a --> B["Raw parquet<br/>same cells, as text"]:::a --> C["Tidy tables<br/>results, students, ...<br/>parquet files"]:::t --> D["Convenience views<br/>ready-made, in the database"]:::v
-```
+**EQAO files** (CSV, ZIP) → **raw parquet** (the same cells, as text) → **tidy tables** (`results`, `student_attempts`, ..., parquet files) → **database** (a view of each table, and macros).
 
 ## Principles
 
@@ -35,7 +41,7 @@ Each is built into its own folder so that the public one can be shared by itself
 | `public` | the suppressed files only; an unsuppressed file is never opened | `<EQAO_DATA>/public/` |
 | `restricted` | the unsuppressed files and the student-level files | `<EQAO_DATA>/restricted/` (holds student data: do not share) |
 
-The restricted tidy document shows the finished public dataset beside its own tables (`public_results`, `public_source_files`, `all_results`), to compare what the
+The restricted tidy document shows the finished public dataset beside its own tables (`public_results`, `public_published_cells`, `public_source_files`), to compare what the
 suppressed files show with the unsuppressed figures.
 
 ## What is in this folder
@@ -43,7 +49,7 @@ suppressed files show with the unsuppressed figures.
 ```
 _quarto.yml        the site: its pages, their order, and the scripts that run before and after the render
 index.qmd          the home page: the data dictionary
-dictionary/        the other pages of the dictionary (restricted, public, macros, sources, changes, using)
+dictionary/        the dictionary: tables/ (one page per table), macros, sources, changes, using; _table.qmd and _setup.R build them
 docs/              examples.qmd and example_report.qmd: what you do with the dataset
 build.qmd          the log of the build: the verdicts of the four documents
 01_raw_public.qmd, 02_tidy_public.qmd, 01_raw_restricted.qmd, 02_tidy_restricted.qmd
@@ -53,7 +59,7 @@ _02_tidy.qmd       stage 2: names and values made readable, the tidy tables, the
 setup.qmd, about.qmd   these two pages
 R/                 the helper functions the documents load: spec.R (spec reader and file-name rules), lint.R (spec linter),
                    files.R (find, classify and read the files), tables.R (table names, keys, descriptions), catalog.R (the database),
-                   dictionary.R (where the dataset is, and the dictionary as lists), build.R (the verdicts), and the scripts
+                   dictionary.R (where the dataset is, for the pages of the site; the examples do not need it), build.R (the verdicts), and the scripts
                    that run before and after the render
 spec/              one hand-written YAML per school year, and tidy.yaml with what does not change; spec/README.md says how to update one
 tests/testthat/    the checks that run first: the computer, and the file names in data_raw/
@@ -67,12 +73,10 @@ _site/             the rendered site (not tracked by git)
 
 ```
 <EQAO_DATA>/restricted/
-  <table>.parquet        the tidy tables: results, students, student_results, student_answers, student_missing, source_files,
-                         source_dictionary, label_codes; and dictionary.parquet describing every table, view, column and macro
-  <view>.parquet         the convenience views as files (results_current, board_results, numbers, schools, boards, coverage,
-                         student_current_results, all_results), so arrow and Power BI need not open eqao.duckdb;
-                         the stage 2 parameter `view_files: false` leaves them out
-  eqao.duckdb            views only: main.<table> over those files, convenience views and macros, raw.<file> over raw/
+  <table>.parquet        the tidy tables: results, published_cells, published_numbers, schools, boards, coverage, student_attempts, student_cohort_records, student_results, student_prior_grade_results,
+                         student_cohort_results, student_answers, student_missing_reasons, source_files, source_dictionary, label_codes;
+                         and dictionary.parquet describing every table, column and macro
+  eqao.duckdb            views only: main.<table> over those files, and macros; raw.<file> over raw/
   raw/<name>.parquet     one parquet file per CSV: the same name, the same cells (all text), the same columns
   raw/_files, _columns, _inventory, _findings   what stage 1 found: files, columns (header as written and what the spec makes of it)
   _findings.parquet      what stage 2 checked
@@ -93,13 +97,6 @@ so the data documents itself; the dictionary pages of this site show it.
 | The back-fill of the achievement level | `_02_tidy.qmd` section 5 (`backfill`) |
 | What is checked about the result | `_02_tidy.qmd` section 7 |
 | How a school year's files and columns are read | `spec/<school_year>.yaml` (`spec/README.md`); lint an edit with `Rscript spec/lint_spec.R spec/<year>.yaml` |
-
-## Names that changed
-
-If you have used an earlier build of this dataset: question indicators are now words (`interest_math_favourite`, not `interest_mathfavourite`),
-the respondents of a questionnaire theme are `respondents_<theme>`, the OSSLT outcome is `not_yet_successful`, and `org_id` is filled for Grade 10
-(a school's school mident, a board's board mident, `0` for the province) instead of `none`. The [changes page](dictionary/changes.qmd) lists every earlier
-indicator name and its new one. Render again: the files of an earlier build carry the earlier names.
 
 ## Tested with
 

@@ -12,54 +12,117 @@ format:
     html-table-processing: none
 
 execute:
-  echo: false
+  echo: true
   warning: false
   message: false
 editor: visual
 ---
 
-```{r}
-#| include: false
+```{r setup}
+#| message: false
 # The board report of the legacy report script, with the same text, tables and figures, read from the tidy dataset.
 # The legacy version built one wide table from the raw CSV files (a column per measure, subject and student group) and
 # picked columns by pasted names. Here every figure is a row of `results`: the measure is a filter, not a column name.
 # install the packages this document uses, if they are missing
-for (p in c("DBI", "dplyr", "duckdb", "ggrepel", "gt", "rlang", "scales", "tidyverse")) if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
+for (p in c(
+  "DBI",
+  "dplyr",
+  "duckdb",
+  "ggrepel",
+  "gt",
+  "rlang",
+  "scales",
+  "tidyverse"
+)) {
+  if (!requireNamespace(p, quietly = TRUE)) {
+    install.packages(p, repos = "https://cloud.r-project.org")
+  }
+}
 library(tidyverse)
 library(scales)
 library(gt)
 library(ggrepel)
 
-source("../R/dictionary.R")     # the dataset is <EQAO_DATA>/restricted (../data_clean/restricted without EQAO_DATA)
-con <- eqao_connect("restricted")
+library(DBI)
+library(duckdb)
+# The dataset is <EQAO_DATA>/restricted (../data_clean/restricted without EQAO_DATA); type another folder's path to use it.
+dataset <- file.path(Sys.getenv("EQAO_DATA", "../data_clean"), "restricted")
+con <- dbConnect(duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)
+invisible(dbExecute(
+  con,
+  str_c("SET file_search_path = ", dbQuoteString(con, dataset))
+))
+```
 
+```{r tables}
+#| code-fold: true
+#| code-summary: "Tables the report uses"
 # Board and school rows of each year's own figures, for all students and the four student groups of the report.
-# With both flows in the dataset `results_current` is the unsuppressed release, the one the legacy report read.
-results <- tbl(con, "results_current") |>
+# With both flows in the dataset `results` is the unsuppressed release, the one the legacy report read.
+results <- tbl(con, "results") |>
   filter(
     product == "achievement",
     org_level %in% c("board", "school"),
-    subgroup %in% c("all", "male", "female", "english_language_learner", "special_education_needs")
+    subgroup %in%
+      c(
+        "all",
+        "male",
+        "female",
+        "english_language_learner",
+        "special_education_needs"
+      )
   )
 
 # Percent of students at the provincial standard (levels 3 and 4) in Grades 3, 6 and 9, by subject.
 at_standard <- results |>
   filter(indicator == "overall_achievement", category == "level_3_or_4") |>
-  select(school_year, assessment, org_level, school_mident, school_name, subject, subgroup, percent)
+  select(
+    school_year,
+    assessment,
+    org_level,
+    school_mident,
+    school_name,
+    subject,
+    subgroup,
+    percent
+  )
 
 # Percent successful on the OSSLT (Grade 10), whole-year figure, by eligibility: the report shows it beside the subjects.
 osslt_success <- results |>
-  filter(assessment == "G10", indicator == "successful", administration == "overall") |>
-  select(school_year, assessment, org_level, school_mident, school_name, subject = eligibility, subgroup, percent)
+  filter(
+    assessment == "G10",
+    indicator == "successful",
+    administration == "overall"
+  ) |>
+  select(
+    school_year,
+    assessment,
+    org_level,
+    school_mident,
+    school_name,
+    subject = eligibility,
+    subgroup,
+    percent
+  )
 
 subject_names <- c(
-  reading = "Reading", writing = "Writing", mathematics = "Mathematics",
-  first_time_eligible = "OSSLT: FTE", previously_eligible = "OSSLT: PE"
+  reading = "Reading",
+  writing = "Writing",
+  mathematics = "Mathematics",
+  first_time_eligible = "OSSLT: FTE",
+  previously_eligible = "OSSLT: PE"
 )
 group_names <- c(
-  all = "All", male = "Male", female = "Female", english_language_learner = "ELL", special_education_needs = "Spec Ed"
+  all = "All",
+  male = "Male",
+  female = "Female",
+  english_language_learner = "ELL",
+  special_education_needs = "Spec Ed"
 )
-eligibility_names <- c("OSSLT: FTE" = "First-time eligible", "OSSLT: PE" = "Previously eligible")
+eligibility_names <- c(
+  "OSSLT: FTE" = "First-time eligible",
+  "OSSLT: PE" = "Previously eligible"
+)
 
 # One row per year, organisation, grade, subject and student group; `value` is a proportion from 0 to 1, empty where
 # EQAO publishes no percent. A year, grade and subject without a single percent is left out.
@@ -75,14 +138,21 @@ standard <- union_all(at_standard, osslt_success) |>
     group = factor(group_names[subgroup], levels = group_names),
     value = percent / 100
   ) |>
-  filter(any(!is.na(value)), .by = c(year, org_level, school_mident, grade, Subject)) |>
+  filter(
+    any(!is.na(value)),
+    .by = c(year, org_level, school_mident, grade, Subject)
+  ) |>
   arrange(year, org_level, school_mident, grade, Subject, group)
 
 # Board participation: percent of students fully participating, Grades 3, 6, 9, and Grade 10 by eligibility.
 participation <- results |>
   filter(
-    org_level == "board", indicator == "fully_participating", subgroup == "all", subject == "none",
-    administration %in% c("none", "overall"), !is.na(percent)
+    org_level == "board",
+    indicator == "fully_participating",
+    subgroup == "all",
+    subject == "none",
+    administration %in% c("none", "overall"),
+    !is.na(percent)
   ) |>
   select(school_year, assessment, eligibility, percent) |>
   collect() |>
@@ -128,7 +198,11 @@ format_result_change <- function(result, change) {
 
 subject_narrative_summary <- function(subject_name) {
   if (!subject_name %in% board_all$Subject) {
-    return(paste0("**", subject_name, "** results were not available in the current dataset."))
+    return(paste0(
+      "**",
+      subject_name,
+      "** results were not available in the current dataset."
+    ))
   }
   current <- board_all |> filter(Subject == subject_name, year == latest_year)
   if (nrow(current) == 0) {
@@ -137,21 +211,50 @@ subject_narrative_summary <- function(subject_name) {
   highest <- current |> slice_max(value, n = 1, with_ties = FALSE)
   lowest <- current |> slice_min(value, n = 1, with_ties = FALSE)
   narrative <- paste0(
-    "**", subject_name, ".** In ", latest_year, ", the proportion of students achieving the provincial standard was ",
-    pct(lowest$value), " in Grade ", lowest$grade, " and ", pct(highest$value), " in Grade ", highest$grade, ". "
+    "**",
+    subject_name,
+    ".** In ",
+    latest_year,
+    ", the proportion of students achieving the provincial standard was ",
+    pct(lowest$value),
+    " in Grade ",
+    lowest$grade,
+    " and ",
+    pct(highest$value),
+    " in Grade ",
+    highest$grade,
+    ". "
   )
   changes <- current |> filter(!is.na(change)) |> arrange(change)
   declined <- changes |> filter(change < 0)
   unchanged <- changes |> filter(change == 0)
   improved <- changes |> filter(change > 0)
-  grades_with_change <- function(rows, sign) paste0("Grade ", rows$grade, " (", sign, pct(rows$change), ")", collapse = ", ")
+  grades_with_change <- function(rows, sign) {
+    paste0(
+      "Grade ",
+      rows$grade,
+      " (",
+      sign,
+      pct(rows$change),
+      ")",
+      collapse = ", "
+    )
+  }
   paste0(
     narrative,
-    if (nrow(declined)) paste0("Results declined in ", grades_with_change(declined, ""), ". "),
-    if (nrow(unchanged)) {
-      paste0("Results remained unchanged from the previous year in ", paste0("Grade ", unchanged$grade, collapse = ", "), ". ")
+    if (nrow(declined)) {
+      paste0("Results declined in ", grades_with_change(declined, ""), ". ")
     },
-    if (nrow(improved)) paste0("Results improved in ", grades_with_change(improved, "+"), ".")
+    if (nrow(unchanged)) {
+      paste0(
+        "Results remained unchanged from the previous year in ",
+        paste0("Grade ", unchanged$grade, collapse = ", "),
+        ". "
+      )
+    },
+    if (nrow(improved)) {
+      paste0("Results improved in ", grades_with_change(improved, "+"), ".")
+    }
   )
 }
 
@@ -163,27 +266,45 @@ osslt_narrative_summary <- function() {
   # one sentence per eligibility group; the previously eligible change is given to one decimal
   sentence <- function(subject_name, opening, accuracy) {
     row <- current |> filter(Subject == subject_name)
-    if (nrow(row) == 0) return(NULL)
+    if (nrow(row) == 0) {
+      return(NULL)
+    }
     paste0(
-      pct(row$value), opening,
+      pct(row$value),
+      opening,
       if (is.na(row$change)) {
         ""
       } else if (row$change == 0) {
         ", remaining unchanged from the previous year"
       } else {
         paste0(
-          ", ", if (row$change > 0) "an increase" else "a decrease", " of ", pct(abs(row$change), accuracy),
+          ", ",
+          if (row$change > 0) "an increase" else "a decrease",
+          " of ",
+          pct(abs(row$change), accuracy),
           " from the previous year"
         )
       }
     )
   }
   pieces <- c(
-    sentence("OSSLT: FTE", " of first-time eligible students (FTE) were successful on the OSSLT", 1),
-    sentence("OSSLT: PE", " of previously eligible students (PE) were successful", 0.1)
+    sentence(
+      "OSSLT: FTE",
+      " of first-time eligible students (FTE) were successful on the OSSLT",
+      1
+    ),
+    sentence(
+      "OSSLT: PE",
+      " of previously eligible students (PE) were successful",
+      0.1
+    )
   )
   paste0(
-    "**Ontario Secondary School Literacy Test (OSSLT).** In ", latest_year, ", ", paste(pieces, collapse = "; "), "."
+    "**Ontario Secondary School Literacy Test (OSSLT).** In ",
+    latest_year,
+    ", ",
+    paste(pieces, collapse = "; "),
+    "."
   )
 }
 
@@ -191,9 +312,16 @@ osslt_narrative_summary <- function() {
 style_table <- function(table, width, ..., bold_groups = FALSE) {
   table <- table |>
     opt_table_font(font = list("Arial", "Helvetica", "sans-serif")) |>
-    tab_style(style = cell_text(weight = "bold"), locations = cells_column_labels())
+    tab_style(
+      style = cell_text(weight = "bold"),
+      locations = cells_column_labels()
+    )
   if (bold_groups) {
-    table <- table |> tab_style(style = cell_text(weight = "bold"), locations = cells_row_groups())
+    table <- table |>
+      tab_style(
+        style = cell_text(weight = "bold"),
+        locations = cells_row_groups()
+      )
   }
   table |>
     tab_options(
@@ -214,7 +342,9 @@ style_table <- function(table, width, ..., bold_groups = FALSE) {
     with_options(...)
 }
 # `tab_options()` with options that can be spliced from a list (`!!!`).
-with_options <- function(table, ...) rlang::inject(tab_options(table, !!!rlang::list2(...)))
+with_options <- function(table, ...) {
+  rlang::inject(tab_options(table, !!!rlang::list2(...)))
+}
 # Options most tables add: centred, fixed layout, white backgrounds, padded heading and labels.
 centred_white <- list(
   table.align = "center",
@@ -234,21 +364,40 @@ white_row_groups <- list(
 )
 
 # The look both trend figures share: one line per series, the latest value written at its end.
-trend_plot <- function(data, series, colours, y_label, label_room, right_margin, panel_spacing = NULL) {
+trend_plot <- function(
+  data,
+  series,
+  colours,
+  y_label,
+  label_room,
+  right_margin,
+  panel_spacing = NULL
+) {
   latest_labels <- data |>
     group_by(panel, {{ series }}) |>
     slice_max(order_by = year, n = 1, with_ties = FALSE) |>
     ungroup() |>
     mutate(latest_label = paste0({{ series }}, "  ", pct(value)))
-  ggplot(data, aes(x = year, y = value, colour = {{ series }}, group = {{ series }})) +
+  ggplot(
+    data,
+    aes(x = year, y = value, colour = {{ series }}, group = {{ series }})
+  ) +
     geom_line(linewidth = 1, lineend = "round") +
     geom_point(size = 2.4) +
     geom_text(
-      data = latest_labels, aes(label = latest_label),
-      hjust = -0.12, size = 3.5, family = "Arial", fontface = "bold", show.legend = FALSE
+      data = latest_labels,
+      aes(label = latest_label),
+      hjust = -0.12,
+      size = 3.5,
+      family = "Arial",
+      fontface = "bold",
+      show.legend = FALSE
     ) +
     facet_wrap(~panel, nrow = 1) +
-    scale_x_continuous(breaks = sort(unique(data$year)), expand = expansion(mult = c(0.02, label_room))) +
+    scale_x_continuous(
+      breaks = sort(unique(data$year)),
+      expand = expansion(mult = c(0.02, label_room))
+    ) +
     scale_y_continuous(
       labels = scales::label_percent(accuracy = 1),
       breaks = scales::breaks_pretty(n = 5),
@@ -268,7 +417,12 @@ trend_plot <- function(data, series, colours, y_label, label_room, right_margin,
       axis.title.y = element_text(colour = "#333333", margin = margin(r = 8)),
       axis.text = element_text(colour = "#555555"),
       strip.background = element_blank(),
-      strip.text = element_text(face = "bold", size = 13, colour = "#222222", hjust = 0),
+      strip.text = element_text(
+        face = "bold",
+        size = 13,
+        colour = "#222222",
+        hjust = 0
+      ),
       panel.spacing.x = panel_spacing,
       plot.margin = margin(t = 8, r = right_margin, b = 8, l = 8)
     )
@@ -276,7 +430,17 @@ trend_plot <- function(data, series, colours, y_label, label_room, right_margin,
 
 # The look both school figures share: one point per school, the highest and the lowest school of each panel named.
 # `data` has `value`, `school_name` and the facet columns named in `...`; `facets` is the facet layer.
-school_distribution_plot <- function(data, ..., facets, point_colour, fills, colours, x_label, spacing, plot_margin) {
+school_distribution_plot <- function(
+  data,
+  ...,
+  facets,
+  point_colour,
+  fills,
+  colours,
+  x_label,
+  spacing,
+  plot_margin
+) {
   # the highest and the lowest school of each panel; of several with the same value, the first by name
   extreme <- function(pick, type) {
     data |>
@@ -287,23 +451,50 @@ school_distribution_plot <- function(data, ..., facets, point_colour, fills, col
       ungroup() |>
       mutate(extreme_type = type)
   }
-  extreme_results <- bind_rows(extreme(slice_max, "Highest"), extreme(slice_min, "Lowest")) |>
+  extreme_results <- bind_rows(
+    extreme(slice_max, "Highest"),
+    extreme(slice_min, "Lowest")
+  ) |>
     mutate(label = paste0(school_name, "  ", pct(value)))
   school_labels <- function(type, nudge, hjust) {
     geom_text_repel(
       data = extreme_results |> filter(extreme_type == type),
       aes(label = label, colour = extreme_type),
-      nudge_y = nudge, direction = "y", hjust = hjust, family = "Arial", size = 3.1, fontface = "bold",
-      box.padding = 0.25, point.padding = 0.2, min.segment.length = 0, segment.colour = "#7A7A7A",
-      segment.linewidth = 0.4, segment.alpha = 0.8, seed = 2026, max.overlaps = Inf, show.legend = FALSE
+      nudge_y = nudge,
+      direction = "y",
+      hjust = hjust,
+      family = "Arial",
+      size = 3.1,
+      fontface = "bold",
+      box.padding = 0.25,
+      point.padding = 0.2,
+      min.segment.length = 0,
+      segment.colour = "#7A7A7A",
+      segment.linewidth = 0.4,
+      segment.alpha = 0.8,
+      seed = 2026,
+      max.overlaps = Inf,
+      show.legend = FALSE
     )
   }
   set.seed(2026)
   ggplot(data, aes(x = value, y = 0)) +
-    geom_jitter(width = 0, height = 0.15, shape = 16, size = 2.4, alpha = 0.65, colour = point_colour) +
+    geom_jitter(
+      width = 0,
+      height = 0.15,
+      shape = 16,
+      size = 2.4,
+      alpha = 0.65,
+      colour = point_colour
+    ) +
     geom_point(
-      data = extreme_results, aes(fill = extreme_type),
-      shape = 21, size = 3.5, stroke = 0.9, colour = "#333333", show.legend = FALSE
+      data = extreme_results,
+      aes(fill = extreme_type),
+      shape = 21,
+      size = 3.5,
+      stroke = 0.9,
+      colour = "#333333",
+      show.legend = FALSE
     ) +
     school_labels("Highest", 0.24, 1) +
     school_labels("Lowest", -0.24, 0) +
@@ -340,19 +531,49 @@ school_distribution_plot <- function(data, ..., facets, point_colour, fills, col
 # One row per year, grade and subject with a column per student group (All, Male, Female, ELL, Spec Ed).
 by_student_group <- function(data, by = character()) {
   data |>
-    pivot_wider(id_cols = all_of(c(by, "year", "grade", "Subject")), names_from = group, values_from = value, names_expand = TRUE) |>
+    pivot_wider(
+      id_cols = all_of(c(by, "year", "grade", "Subject")),
+      names_from = group,
+      values_from = value,
+      names_expand = TRUE
+    ) |>
     rename(Year = year, Grade = grade)
 }
 # The look of the two appendix tables: a percent per student group.
 student_group_table <- function(table, group_width, ...) {
-  widths <- c(Year = 70, Grade = 65, Subject = 120, All = group_width, Male = group_width, Female = group_width, ELL = group_width, `Spec Ed` = 75)
+  widths <- c(
+    Year = 70,
+    Grade = 65,
+    Subject = 120,
+    All = group_width,
+    Male = group_width,
+    Female = group_width,
+    ELL = group_width,
+    `Spec Ed` = 75
+  )
   table |>
-    cols_label(Year = "Year", Grade = "Grade", Subject = "Subject", All = "All", Male = "Male", Female = "Female", ELL = "ELL", `Spec Ed` = "Spec Ed") |>
+    cols_label(
+      Year = "Year",
+      Grade = "Grade",
+      Subject = "Subject",
+      All = "All",
+      Male = "Male",
+      Female = "Female",
+      ELL = "ELL",
+      `Spec Ed` = "Spec Ed"
+    ) |>
     fmt_percent(columns = c(All, Male, Female, ELL, `Spec Ed`), decimals = 0) |>
     sub_missing(columns = everything(), missing_text = "—") |>
     cols_align(align = "left", columns = Subject) |>
-    cols_align(align = "center", columns = c(Year, Grade, All, Male, Female, ELL, `Spec Ed`)) |>
-    cols_width(.list = imap(widths, \(width, column) rlang::new_formula(column, px(width)))) |>
+    cols_align(
+      align = "center",
+      columns = c(Year, Grade, All, Male, Female, ELL, `Spec Ed`)
+    ) |>
+    cols_width(
+      .list = imap(widths, \(width, column) {
+        rlang::new_formula(column, px(width))
+      })
+    ) |>
     opt_row_striping(row_striping = FALSE) |>
     style_table(width = 650, !!!centred_white, ...)
 }
@@ -366,8 +587,13 @@ student_group_table <- function(table, group_width, ...) {
 needed <- c(3, 6, 9, 10)
 has <- needed %in% standard$grade[standard$org_level == "board"]
 if (!all(has)) {
-  cat("::: {.callout-note}\n## This report needs a board's own results\n",
-      "The dataset has no board results for Grade ", str_c(needed[!has], collapse = ", "), ". The report reads the board rows of Grades 3, 6, 9 and 10 of the restricted dataset.\n:::\n", sep = "")
+  cat(
+    "::: {.callout-note}\n## This report needs a board's own results\n",
+    "The dataset has no board results for Grade ",
+    str_c(needed[!has], collapse = ", "),
+    ". The report reads the board rows of Grades 3, 6, 9 and 10 of the restricted dataset.\n:::\n",
+    sep = ""
+  )
   knitr::knit_exit()
 }
 ```
@@ -388,54 +614,87 @@ This report provides a summary of EQAO results for Grades 3, 6, and 9, and Grade
 
 ```{r}
 #| label: achievement-overview
-
 board_all |>
   filter(year == latest_year, grade != 10) |>
   transmute(
     Subject,
     Grade = grade,
-    `Pct at Standard (Change from Prior Year)` = format_result_change(value, change)
+    `Pct at Standard (Change from Prior Year)` = format_result_change(
+      value,
+      change
+    )
   ) |>
   arrange(Subject, Grade) |>
   gt(groupname_col = "Subject") |>
   tab_header(
     title = md("**Students Meeting the Provincial Standard**"),
-    subtitle = paste("Board-level results and year-over-year change,", latest_year)
+    subtitle = paste(
+      "Board-level results and year-over-year change,",
+      latest_year
+    )
   ) |>
   cols_align(align = "center", columns = everything()) |>
-  cols_width(Grade ~ px(90), `Pct at Standard (Change from Prior Year)` ~ px(170)) |>
+  cols_width(
+    Grade ~ px(90),
+    `Pct at Standard (Change from Prior Year)` ~ px(170)
+  ) |>
   cols_label(
     Grade = "Grade",
-    `Pct at Standard (Change from Prior Year)` = md("Pct at Standard<br>(Change from Prior Year)")
+    `Pct at Standard (Change from Prior Year)` = md(
+      "Pct at Standard<br>(Change from Prior Year)"
+    )
   ) |>
   opt_row_striping(row_striping = FALSE) |>
-  style_table(width = 430, bold_groups = TRUE, !!!centred_white, !!!white_row_groups, row.striping.background_color = "white")
+  style_table(
+    width = 430,
+    bold_groups = TRUE,
+    !!!centred_white,
+    !!!white_row_groups,
+    row.striping.background_color = "white"
+  )
 ```
 
 ```{r}
 #| label: osslt-overview
-
 board_all |>
   filter(year == latest_year, grade == 10) |>
   arrange(Subject) |>
   transmute(
     Eligibility = eligibility_names[as.character(Subject)],
-    `Pct Successful (Change from Prior Year)` = format_result_change(value, change)
+    `Pct Successful (Change from Prior Year)` = format_result_change(
+      value,
+      change
+    )
   ) |>
   gt() |>
   tab_header(
     title = md("**Students Successful on the OSSLT**"),
-    subtitle = paste("Board-level results and year-over-year change,", latest_year)
+    subtitle = paste(
+      "Board-level results and year-over-year change,",
+      latest_year
+    )
   ) |>
   cols_align(align = "left", columns = Eligibility) |>
-  cols_align(align = "center", columns = `Pct Successful (Change from Prior Year)`) |>
-  cols_width(Eligibility ~ px(250), `Pct Successful (Change from Prior Year)` ~ px(170)) |>
+  cols_align(
+    align = "center",
+    columns = `Pct Successful (Change from Prior Year)`
+  ) |>
+  cols_width(
+    Eligibility ~ px(250),
+    `Pct Successful (Change from Prior Year)` ~ px(170)
+  ) |>
   cols_label(
     Eligibility = "Eligibility status",
-    `Pct Successful (Change from Prior Year)` = md("Pct Successful<br>(Change from Prior Year)")
+    `Pct Successful (Change from Prior Year)` = md(
+      "Pct Successful<br>(Change from Prior Year)"
+    )
   ) |>
   opt_row_striping(row_striping = FALSE) |>
-  style_table(width = 430, !!!centred_white, row.striping.background_color = "white")
+  style_table(
+    width = 430,
+    !!!centred_white,
+    row.striping.background_color = "white"
+  )
 ```
 
 
@@ -452,7 +711,10 @@ participation |>
       eligibility == "previously_eligible" ~ "Grade 10: Previously eligible",
       TRUE ~ paste("Grade", grade)
     ),
-    `Participation Rate (Change from Prior Year)` = format_result_change(value, change)
+    `Participation Rate (Change from Prior Year)` = format_result_change(
+      value,
+      change
+    )
   ) |>
   gt() |>
   tab_header(
@@ -460,8 +722,14 @@ participation |>
     subtitle = paste("Board-level participation,", latest_year)
   ) |>
   cols_align(align = "left", columns = Grade) |>
-  cols_align(align = "center", columns = `Participation Rate (Change from Prior Year)`) |>
-  cols_width(Grade ~ px(250), `Participation Rate (Change from Prior Year)` ~ px(170)) |>
+  cols_align(
+    align = "center",
+    columns = `Participation Rate (Change from Prior Year)`
+  ) |>
+  cols_width(
+    Grade ~ px(250),
+    `Participation Rate (Change from Prior Year)` ~ px(170)
+  ) |>
   style_table(width = 340, row.striping.include_table_body = FALSE)
 ```
 
@@ -474,19 +742,24 @@ Achievement results appear to be stable or improving across grades and subjects 
 #| fig-width: 10
 #| fig-height: 4.8
 #| fig-cap: "Percentage of students meeting the provincial standard, by subject and grade."
-
 board_all |>
   filter(grade != 10) |>
-  mutate(panel = fct_drop(Subject), grade = factor(paste("Grade", grade), levels = paste("Grade", c(3, 6, 9)))) |>
+  mutate(
+    panel = fct_drop(Subject),
+    grade = factor(paste("Grade", grade), levels = paste("Grade", c(3, 6, 9)))
+  ) |>
   trend_plot(
     series = grade,
-    colours = c("Grade 3" = "#0072B2", "Grade 6" = "#E69F00", "Grade 9" = "#009E73"),
+    colours = c(
+      "Grade 3" = "#0072B2",
+      "Grade 6" = "#E69F00",
+      "Grade 9" = "#009E73"
+    ),
     y_label = "Pct at Standard",
     label_room = 0.36,
     right_margin = 105,
     panel_spacing = unit(1.8, "lines")
   )
-
 ```
 
 ```{r}
@@ -494,16 +767,21 @@ board_all |>
 #| fig-width: 8
 #| fig-height: 4.8
 #| fig-cap: "Percentage of students successful on the OSSLT, by eligibility status."
-
 board_all |>
   filter(grade == 10) |>
   mutate(
-    eligibility = factor(eligibility_names[as.character(Subject)], levels = eligibility_names),
+    eligibility = factor(
+      eligibility_names[as.character(Subject)],
+      levels = eligibility_names
+    ),
     panel = "OSSLT success rate"
   ) |>
   trend_plot(
     series = eligibility,
-    colours = c("First-time eligible" = "#6A3D9A", "Previously eligible" = "#C51B7D"),
+    colours = c(
+      "First-time eligible" = "#6A3D9A",
+      "Previously eligible" = "#C51B7D"
+    ),
     y_label = "Pct Successful",
     label_room = 0.42,
     right_margin = 160
@@ -520,13 +798,21 @@ Each point represents one school. Labelled schools are the highest and lowest va
 #| fig-width: 11
 #| fig-height: 7
 #| fig-cap: "Distribution of school achievement results by subject and grade."
-
 schools |>
   filter(year == latest_year, group == "All", grade != 10, !is.na(value)) |>
-  mutate(subject = fct_drop(Subject), grade = factor(paste("Grade", grade), levels = paste("Grade", c(3, 6, 9)))) |>
+  mutate(
+    subject = fct_drop(Subject),
+    grade = factor(paste("Grade", grade), levels = paste("Grade", c(3, 6, 9)))
+  ) |>
   school_distribution_plot(
-    subject, grade,
-    facets = facet_grid(rows = vars(grade), cols = vars(subject), drop = TRUE, switch = "y"),
+    subject,
+    grade,
+    facets = facet_grid(
+      rows = vars(grade),
+      cols = vars(subject),
+      drop = TRUE,
+      switch = "y"
+    ),
     point_colour = "#3B82A0",
     fills = c("Highest" = "#62B69A", "Lowest" = "#E89C86"),
     colours = c("Highest" = "#176B54", "Lowest" = "#9C3425"),
@@ -547,10 +833,14 @@ schools |>
 #| fig-cap: Distribution of school OSSLT success rates by eligibility status.
 #| fig-height: 4.8
 #| fig-width: 11
-
 schools |>
   filter(year == latest_year, group == "All", grade == 10, !is.na(value)) |>
-  mutate(eligibility = factor(eligibility_names[as.character(Subject)], levels = eligibility_names)) |>
+  mutate(
+    eligibility = factor(
+      eligibility_names[as.character(Subject)],
+      levels = eligibility_names
+    )
+  ) |>
   school_distribution_plot(
     eligibility,
     facets = facet_wrap(~eligibility, nrow = 1, drop = TRUE),
@@ -569,13 +859,21 @@ Of note is the increase in EQAO scores from 2025 to 2026 among students receivin
 
 ```{r}
 #| label: equity-summary
-
 # This year's result and its change, a column per student group; "—" where a group has no result.
 group_changes <- function(data, ...) {
   data |>
     filter(year == latest_year, group != "All") |>
-    mutate(cell = format_result_change(value, change), group = fct_drop(group, "All")) |>
-    pivot_wider(id_cols = c(...), names_from = group, values_from = cell, values_fill = "—", names_expand = TRUE)
+    mutate(
+      cell = format_result_change(value, change),
+      group = fct_drop(group, "All")
+    ) |>
+    pivot_wider(
+      id_cols = c(...),
+      names_from = group,
+      values_from = cell,
+      values_fill = "—",
+      names_expand = TRUE
+    )
 }
 
 board |>
@@ -588,29 +886,61 @@ board |>
     title = md("**Students Meeting the Provincial Standard by Student Group**"),
     subtitle = paste("Pct at Standard (change from prior year),", latest_year)
   ) |>
-  cols_label(Grade = "Grade", Male = "Male", Female = "Female", ELL = "ELL", `Spec Ed` = "Spec Ed") |>
+  cols_label(
+    Grade = "Grade",
+    Male = "Male",
+    Female = "Female",
+    ELL = "ELL",
+    `Spec Ed` = "Spec Ed"
+  ) |>
   cols_align(align = "center", columns = everything()) |>
-  cols_width(Grade ~ px(65), Male ~ px(115), Female ~ px(115), ELL ~ px(115), `Spec Ed` ~ px(115)) |>
+  cols_width(
+    Grade ~ px(65),
+    Male ~ px(115),
+    Female ~ px(115),
+    ELL ~ px(115),
+    `Spec Ed` ~ px(115)
+  ) |>
   opt_row_striping(row_striping = FALSE) |>
-  style_table(width = 540, bold_groups = TRUE, !!!centred_white, !!!white_row_groups)
+  style_table(
+    width = 540,
+    bold_groups = TRUE,
+    !!!centred_white,
+    !!!white_row_groups
+  )
 ```
 ```{r}
 board |>
   filter(grade == 10) |>
   group_changes(Subject) |>
   arrange(Subject) |>
-  mutate(Eligibility = eligibility_names[as.character(Subject)], .keep = "unused", .before = 1) |>
+  mutate(
+    Eligibility = eligibility_names[as.character(Subject)],
+    .keep = "unused",
+    .before = 1
+  ) |>
   gt(groupname_col = "Eligibility") |>
   tab_header(
     title = md("**Students Successful on the OSSLT by Student Group**"),
     subtitle = paste("Pct successful (change from prior year),", latest_year)
   ) |>
-  cols_label(Male = "Male", Female = "Female", ELL = "ELL", `Spec Ed` = "Spec Ed") |>
+  cols_label(
+    Male = "Male",
+    Female = "Female",
+    ELL = "ELL",
+    `Spec Ed` = "Spec Ed"
+  ) |>
   cols_align(align = "center", columns = everything()) |>
-  cols_width(Male ~ px(115), Female ~ px(115), ELL ~ px(115), `Spec Ed` ~ px(115)) |>
+  cols_width(
+    Male ~ px(115),
+    Female ~ px(115),
+    ELL ~ px(115),
+    `Spec Ed` ~ px(115)
+  ) |>
   opt_row_striping(row_striping = FALSE) |>
   style_table(
-    width = 540, bold_groups = TRUE,
+    width = 540,
+    bold_groups = TRUE,
     table.align = "center",
     table.layout = "fixed",
     table.background.color = "white",
@@ -621,7 +951,6 @@ board |>
     row_group.border.top.width = px(0),
     row_group.border.bottom.width = px(0)
   )
-
 ```
 
 # Appendix
@@ -630,7 +959,6 @@ board |>
 
 ```{r}
 #| label: equity-overview
-
 board |>
   by_student_group() |>
   arrange(desc(Year), Grade, Subject) |>
@@ -641,7 +969,9 @@ board |>
   ) |>
   tab_style(
     style = cell_borders(sides = "top", color = "#B8B8B8", weight = px(1)),
-    locations = cells_body(rows = Year != dplyr::lag(Year, default = first(Year)))
+    locations = cells_body(
+      rows = Year != dplyr::lag(Year, default = first(Year))
+    )
   ) |>
   student_group_table(group_width = 75)
 ```
@@ -650,7 +980,6 @@ board |>
 
 ```{r}
 #| label: school-equity-overview
-
 schools |>
   rename(School = school_name) |>
   by_student_group(by = "School") |>

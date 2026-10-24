@@ -10,13 +10,51 @@ library(yaml)
 
 # The top-level keys every spec has once read: the year's own, then the tidy definitions that tidy.yaml supplies.
 REQUIRED_KEYS <- c(
-  "school_year", "file_year", "fragments", "files", "id_columns", "columns", "label_sets",
-  "stats", "default_stats", "subgroups", "rollup_categories", "no_value_labels", "dictionary"
+  "school_year",
+  "file_year",
+  "fragments",
+  "files",
+  "id_columns",
+  "columns",
+  "label_sets",
+  "stats",
+  "default_stats",
+  "subgroups",
+  "rollup_categories",
+  "no_value_labels",
+  "dictionary"
 )
 
 # The keys of tidy.yaml: definitions of the tidy dataset that do not change from one school year to the next.
 # A year's spec does not repeat them.
-TIDY_KEYS <- c("stats", "default_stats", "subgroups", "rollup_categories", "no_value_labels", "dictionary")
+TIDY_KEYS <- c(
+  "stats",
+  "default_stats",
+  "subgroups",
+  "rollup_categories",
+  "no_value_labels",
+  "dictionary",
+  "analysis_families"
+)
+
+# The organisation levels of the analysis tables: one table of each family per level.
+ANALYSIS_LEVELS <- c("school", "board", "province")
+
+# The dictionary entries of the analysis tables, `<level>_<family>`: tidy.yaml describes each family once, with `{level}` standing for the
+# organisation level (school, board, province).
+analysis_dictionary <- function(families) {
+  fill <- \(text, level) str_replace_all(text, fixed("{level}"), level)
+  expand <- \(level) {
+    imap(families, \(family, name) {
+      list(
+        description = fill(family$description, level),
+        columns = map(family$columns %||% list(), \(text) fill(text, level))
+      )
+    }) |>
+      set_names(\(name) str_c(level, "_", name))
+  }
+  map(ANALYSIS_LEVELS, expand) |> list_flatten()
+}
 
 # Path of one spec file -> the spec as a nested list: the year's own keys plus those of tidy.yaml, which sits in the same
 # folder (`tidy`: another path). Stops when a key is absent, and when a year's spec repeats a
@@ -27,15 +65,37 @@ read_spec <- function(path, tidy = file.path(dirname(path), "tidy.yaml")) {
     shared <- read_yaml(tidy)
     repeated <- intersect(names(spec), names(shared))
     if (length(repeated)) {
-      stop("spec ", path, " repeats keys of tidy.yaml: ", str_c(repeated, collapse = ", "), call. = FALSE)
+      stop(
+        "spec ",
+        path,
+        " repeats keys of tidy.yaml: ",
+        str_c(repeated, collapse = ", "),
+        call. = FALSE
+      )
     }
     stray <- setdiff(names(shared), TIDY_KEYS)
-    if (length(stray)) stop("tidy.yaml has keys that are not tidy definitions: ", str_c(stray, collapse = ", "), call. = FALSE)
+    if (length(stray)) {
+      stop(
+        "tidy.yaml has keys that are not tidy definitions: ",
+        str_c(stray, collapse = ", "),
+        call. = FALSE
+      )
+    }
     spec <- c(spec, shared)
+    spec$dictionary <- c(
+      spec$dictionary,
+      analysis_dictionary(shared$analysis_families)
+    )
   }
   missing <- setdiff(REQUIRED_KEYS, names(spec))
   if (length(missing)) {
-    stop("spec ", path, " lacks required keys: ", str_c(missing, collapse = ", "), call. = FALSE)
+    stop(
+      "spec ",
+      path,
+      " lacks required keys: ",
+      str_c(missing, collapse = ", "),
+      call. = FALSE
+    )
   }
   spec
 }
@@ -91,7 +151,9 @@ file_regex <- function(rule, spec) {
 # What each capture group of `pattern` matched in one file name, named by group name (NA for an unnamed group).
 # stringr returns groups by position only, so the names are read off the pattern.
 named_groups <- function(file_name, pattern) {
-  group_names <- str_match_all(pattern, "(?<!\\\\)\\((?:\\?<(\\w+)>|(?!\\?))")[[1]][, 2]
+  group_names <- str_match_all(pattern, "(?<!\\\\)\\((?:\\?<(\\w+)>|(?!\\?))")[[
+    1
+  ]][, 2]
   matched <- str_match(file_name, pattern)[1, -1]
   set_names(matched, group_names)
 }
@@ -100,7 +162,9 @@ named_groups <- function(file_name, pattern) {
 # NA when the pattern has no `org` and `suppression` groups.
 release_of <- function(file_name, pattern) {
   groups <- named_groups(file_name, pattern)
-  if (!all(c("org", "suppression") %in% names(groups))) return(NA_character_)
+  if (!all(c("org", "suppression") %in% names(groups))) {
+    return(NA_character_)
+  }
   str_c(groups[["org"]], groups[["suppression"]])
 }
 
@@ -135,14 +199,20 @@ ignored_files <- function(file_names, spec) {
 
 # The file names that no file rule and no ignore rule matches.
 unmatched_files <- function(file_names, spec) {
-  explained <- c(match_files(file_names, spec)$file_name, ignored_files(file_names, spec))
+  explained <- c(
+    match_files(file_names, spec)$file_name,
+    ignored_files(file_names, spec)
+  )
   setdiff(file_names, explained)
 }
 
 # The file names two rules match, and those a rule matches and an ignore rule also names.
 ambiguous_files <- function(file_names, spec) {
   matched <- match_files(file_names, spec)$file_name
-  c(unique(matched[duplicated(matched)]), intersect(matched, ignored_files(file_names, spec)))
+  c(
+    unique(matched[duplicated(matched)]),
+    intersect(matched, ignored_files(file_names, spec))
+  )
 }
 
 # ---- columns -----------------------------------------------------------------------------------
@@ -150,12 +220,20 @@ ambiguous_files <- function(file_names, spec) {
 # One column name per row of `grid`, from a template such as `{stat}{variable}[_{subgroup}]`: each {field} is
 # replaced by that row's value. A [ ] part is optional: it is left out in the rows where a field inside it is NA.
 fill_template_rows <- function(template, grid) {
-  optional <- str_match_all(template, "\\[([^\\]]*)\\]")[[1]]   # column 1: with brackets; column 2: the inside
-  with_optional <- reduce(seq_len(nrow(optional)), .init = rep(template, nrow(grid)), \(text, i) {
-    fields <- str_match_all(optional[i, 2], "\\{(\\w+)\\}")[[1]][, 2]
-    drop <- reduce(map(fields, \(field) is.na(grid[[field]])), `|`)
-    str_replace(text, fixed(optional[i, 1]), if_else(drop, "", optional[i, 2]))
-  })
+  optional <- str_match_all(template, "\\[([^\\]]*)\\]")[[1]] # column 1: with brackets; column 2: the inside
+  with_optional <- reduce(
+    seq_len(nrow(optional)),
+    .init = rep(template, nrow(grid)),
+    \(text, i) {
+      fields <- str_match_all(optional[i, 2], "\\{(\\w+)\\}")[[1]][, 2]
+      drop <- reduce(map(fields, \(field) is.na(grid[[field]])), `|`)
+      str_replace(
+        text,
+        fixed(optional[i, 1]),
+        if_else(drop, "", optional[i, 2])
+      )
+    }
+  )
   reduce(names(grid), .init = with_optional, \(text, field) {
     fill_field(text, field, coalesce(as.character(grid[[field]]), ""))
   })
@@ -172,11 +250,21 @@ expand_family <- function(family, template, spec) {
   items <- if (!is.null(names(variables))) {
     imap(variables, \(def, stem) list(stem = stem, def = def))
   } else {
-    map(variables, \(item) if (is.list(item)) list(stem = names(item), def = item[[1]]) else list(stem = item, def = NULL))
+    map(variables, \(item) {
+      if (is.list(item)) {
+        list(stem = names(item), def = item[[1]])
+      } else {
+        list(stem = item, def = NULL)
+      }
+    })
   }
   variable <- unname(map_chr(items, "stem"))
-  indicator <- unname(map_chr(items, \(item) if (is.null(item$def)) indicator_name(item$stem) else output_name(item$def)))
-  variable_subject <- unname(map_chr(items, \(item) def_field(item$def, "subject")))
+  indicator <- unname(map_chr(items, \(item) {
+    if (is.null(item$def)) indicator_name(item$stem) else output_name(item$def)
+  }))
+  variable_subject <- unname(map_chr(items, \(item) {
+    def_field(item$def, "subject")
+  }))
   # `stat: none` marks student-level columns, which carry no statistic.
   stat <- if (identical(family$stat, "none")) {
     NA_character_
@@ -207,11 +295,18 @@ expand_family <- function(family, template, spec) {
 # The `students` columns of a student-level file block `d`: one row per source column the block lists under
 # `students`. Each is described once in `student_fields`; the block's own entry wins over the spec's shared one.
 expand_students <- function(spec, d) {
-  shared <- spec$student_fields[setdiff(names(spec$student_fields), names(d$student_fields))]
+  shared <- spec$student_fields[setdiff(
+    names(spec$student_fields),
+    names(d$student_fields)
+  )]
   fields <- c(d$student_fields, shared)
   unknown <- setdiff(d$students, names(fields))
   if (length(unknown)) {
-    stop("students lists columns missing from student_fields: ", str_c(unknown, collapse = ", "), call. = FALSE)
+    stop(
+      "students lists columns missing from student_fields: ",
+      str_c(unknown, collapse = ", "),
+      call. = FALSE
+    )
   }
   listed <- fields[d$students]
   tibble(
@@ -220,7 +315,9 @@ expand_students <- function(spec, d) {
     labels = map_chr(listed, def_field, field = "labels"),
     # `na`: the tokens that mean "no value" in a column with no label set. `[[`, not `$`, which would partially
     # match `name`.
-    na = map(listed, \(def) if (is.list(def)) as.character(unlist(def[["na"]])) else character()),
+    na = map(listed, \(def) {
+      if (is.list(def)) as.character(unlist(def[["na"]])) else character()
+    }),
     table = "students",
     family = 0L
   )
@@ -232,13 +329,26 @@ expand_students <- function(spec, d) {
 .expanded <- new.env()
 expand_columns <- function(spec, file_id) {
   d <- spec$columns[[file_id]]
-  if (is.null(d)) stop("spec has no columns for file id '", file_id, "'", call. = FALSE)
-  key <- digest::digest(list(d, spec$stats, spec$default_stats, spec$student_fields))
+  if (is.null(d)) {
+    stop("spec has no columns for file id '", file_id, "'", call. = FALSE)
+  }
+  key <- digest::digest(list(
+    d,
+    spec$stats,
+    spec$default_stats,
+    spec$student_fields
+  ))
   if (is.null(.expanded[[key]])) {
     families <- d$families |>
-      imap(\(family, i) mutate(expand_family(family, d$template, spec), family = i)) |>
+      imap(\(family, i) {
+        mutate(expand_family(family, d$template, spec), family = i)
+      }) |>
       list_rbind()
-    .expanded[[key]] <- if (is.null(d$students)) families else bind_rows(expand_students(spec, d), families)
+    .expanded[[key]] <- if (is.null(d$students)) {
+      families
+    } else {
+      bind_rows(expand_students(spec, d), families)
+    }
   }
   .expanded[[key]]
 }
@@ -247,7 +357,9 @@ expand_columns <- function(spec, file_id) {
 # is kept as the reason. They are the codes whose label is listed in the spec's `no_value_labels` (it means "no
 # value" in every set) plus the codes listed for this set in `no_value_tokens` (the non-level codes of a level).
 no_value_tokens <- function(spec, set) {
-  if (is.na(set)) return(character())
+  if (is.na(set)) {
+    return(character())
+  }
   labels <- unlist(spec$label_sets[[set]])
   by_label <- names(labels)[labels %in% unlist(spec$no_value_labels)]
   unique(c(by_label, as.character(unlist(spec$no_value_tokens[[set]]))))
@@ -258,7 +370,10 @@ no_value_tokens <- function(spec, set) {
 # block lists the shared ones this file does not have.
 file_id_columns <- function(spec, file_id) {
   d <- spec$columns[[file_id]]
-  shared <- spec$id_columns[setdiff(names(spec$id_columns), names(d$id_columns))]
+  shared <- spec$id_columns[setdiff(
+    names(spec$id_columns),
+    names(d$id_columns)
+  )]
   ids <- c(shared, d$id_columns)
   ids[setdiff(names(ids), d$absent_id_columns)]
 }
@@ -271,17 +386,22 @@ match_columns <- function(header, spec, file_id) {
     count(column, name = "n_families")
   tibble(column = header) |>
     left_join(produced, by = "column") |>
-    mutate(status = case_when(
-      column %in% names(file_id_columns(spec, file_id)) ~ "id",
-      is.na(n_families) ~ "unmatched",
-      n_families > 1 ~ "duplicate",
-      .default = "matched"
-    ))
+    mutate(
+      status = case_when(
+        column %in% names(file_id_columns(spec, file_id)) ~ "id",
+        is.na(n_families) ~ "unmatched",
+        n_families > 1 ~ "duplicate",
+        .default = "matched"
+      )
+    )
 }
 
 # The columns the spec expects in a file but the header lacks.
 absent_columns <- function(header, spec, file_id) {
-  expected <- c(names(file_id_columns(spec, file_id)), expand_columns(spec, file_id)$column)
+  expected <- c(
+    names(file_id_columns(spec, file_id)),
+    expand_columns(spec, file_id)$column
+  )
   setdiff(expected, header)
 }
 
@@ -300,19 +420,34 @@ duplicate_plan <- function(header, spec, file_id) {
     keeper = as.character(unlist(declared))
   ) |>
     mutate(
-      extra_position = map2_int(extra, keeper, \(e, k) position(e, if (e == k) 2L else 1L)),
+      extra_position = map2_int(extra, keeper, \(e, k) {
+        position(e, if (e == k) 2L else 1L)
+      }),
       keeper_position = map_int(keeper, position, nth = 1L)
     )
   absent <- plan |> filter(is.na(extra_position) | is.na(keeper_position))
   if (nrow(absent)) {
-    stop("file ", file_id, " declares duplicate columns the header does not show: ",
-         str_c(absent$extra, collapse = ", "), call. = FALSE)
+    stop(
+      "file ",
+      file_id,
+      " declares duplicate columns the header does not show: ",
+      str_c(absent$extra, collapse = ", "),
+      call. = FALSE
+    )
   }
   lower <- str_to_lower(header)
-  undeclared <- setdiff(unique(lower[duplicated(lower)]), str_to_lower(plan$extra))
+  undeclared <- setdiff(
+    unique(lower[duplicated(lower)]),
+    str_to_lower(plan$extra)
+  )
   if (length(undeclared)) {
-    stop("file ", file_id, " repeats header names the spec does not declare under duplicate_columns: ",
-         str_c(undeclared, collapse = ", "), call. = FALSE)
+    stop(
+      "file ",
+      file_id,
+      " repeats header names the spec does not declare under duplicate_columns: ",
+      str_c(undeclared, collapse = ", "),
+      call. = FALSE
+    )
   }
   plan
 }
@@ -322,10 +457,15 @@ duplicate_plan <- function(header, spec, file_id) {
 # differs is kept under the name `<name>_dup`, with a warning, so both can be compared; the spec does not map
 # that name, so the unmatched-column check then stops the document until the analyst decides what it is.
 resolve_duplicate_columns <- function(columns, plan) {
-  same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) identical(columns[[e]], columns[[k]]))
+  same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) {
+    identical(columns[[e]], columns[[k]])
+  })
   if (any(!same)) {
-    warning("duplicate columns hold different values, kept as <name>_dup: ",
-            str_c(plan$extra[!same], collapse = ", "), call. = FALSE)
+    warning(
+      "duplicate columns hold different values, kept as <name>_dup: ",
+      str_c(plan$extra[!same], collapse = ", "),
+      call. = FALSE
+    )
   }
   names(columns)[plan$extra_position[!same]] <- str_c(plan$extra[!same], "_dup")
   columns[setdiff(seq_along(columns), plan$extra_position[same])]
