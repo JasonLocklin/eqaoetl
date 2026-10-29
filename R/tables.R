@@ -97,7 +97,8 @@ RESULTS_EXTRA_COLUMNS <- c(
 )
 # The student tables, and the key of each (rows are unique on it within a school year).
 STUDENT_TABLE_KEYS <- list(
-  student_attempts = c("school_year", "attempt_id"),
+  students = c("school_year", "attempt_id"),
+  student_other_attempts = c("school_year", "attempt_id", "subject", "result_grade"),
   student_cohort_records = c("school_year", "attempt_id"),
   student_results = c("school_year", "attempt_id", "subject", "result_grade"),
   student_prior_grade_results = c(
@@ -117,41 +118,35 @@ STUDENT_TABLE_KEYS <- list(
   student_missing_reasons = c("school_year", "attempt_id", "column_name")
 )
 
-# The analysis tables: `<level>_<family>`, one per organisation level of each family. They are made from published_cells
-# (DERIVED_TABLES in catalog.R). A table has the organisation columns of its level only: a school's board and school, a board's board,
-# nothing for the province; a column that would be `none` on every row is not there.
-ANALYSIS_ORG_COLUMNS <- list(
-  school = c("board_mident", "school_mident"),
-  board = "board_mident",
-  province = character()
+# The analysis tables (R/analysis.R): one query over published_cells each. A row is an organisation (any level: org_level is
+# a column), year, assessment, eligibility, administration and language, then the table's own columns.
+ANALYSIS_ORG_KEY <- c(
+  "school_year",
+  "release",
+  "assessment",
+  "eligibility",
+  "administration",
+  "language",
+  "org_level",
+  "board_mident",
+  "school_mident"
 )
-ANALYSIS_FAMILY_KEYS <- list(
-  achievement = c("subject", "outcome"),
-  achievement_by_group = c("subject", "subgroup", "outcome"),
-  met_standard = "subject",
-  met_standard_by_group = c("subject", "subgroup")
+ANALYSIS_TABLE_KEYS <- list(
+  results = c(ANALYSIS_ORG_KEY, "subject"),
+  results_by_group = c(ANALYSIS_ORG_KEY, "subject", "subgroup"),
+  levels = c(ANALYSIS_ORG_KEY, "subject", "outcome"),
+  levels_by_group = c(ANALYSIS_ORG_KEY, "subject", "subgroup", "outcome"),
+  participation = c(ANALYSIS_ORG_KEY, "subject", "status"),
+  assessments = ANALYSIS_ORG_KEY,
+  profile = c(ANALYSIS_ORG_KEY, "subject", "characteristic", "value"),
+  questionnaire = c(ANALYSIS_ORG_KEY, "respondent", "subject", "grade_taught", "school_level", "question", "response"),
+  questionnaire_by_group = c(ANALYSIS_ORG_KEY, "respondent", "subject", "grade_taught", "school_level", "question", "subgroup", "response"),
+  strands = c(ANALYSIS_ORG_KEY, "subject", "strand"),
+  strands_by_group = c(ANALYSIS_ORG_KEY, "subject", "strand", "group_type", "subgroup"),
+  cohorts = c(ANALYSIS_ORG_KEY, "cohort", "subject"),
+  cohort_results = c(ANALYSIS_ORG_KEY, "cohort", "subject", "prior_standard"),
+  cohort_transitions = c(ANALYSIS_ORG_KEY, "cohort", "subject", "from_outcome", "to_outcome")
 )
-# The key of an analysis table: school year, release, assessment, eligibility and language, the organisation, then the family's own.
-analysis_key <- function(level, family) {
-  c(
-    "school_year",
-    "release",
-    "assessment",
-    "eligibility",
-    "language",
-    ANALYSIS_ORG_COLUMNS[[level]],
-    ANALYSIS_FAMILY_KEYS[[family]]
-  )
-}
-analysis_name <- \(level, family) str_c(level, "_", family)
-ANALYSIS_TABLE_KEYS <- ANALYSIS_LEVELS |>
-  map(\(level) {
-    set_names(
-      map(names(ANALYSIS_FAMILY_KEYS), \(family) analysis_key(level, family)),
-      analysis_name(level, names(ANALYSIS_FAMILY_KEYS))
-    )
-  }) |>
-  list_flatten()
 
 SCHEMA_VERSION <- "1"
 # The key of each table: its rows are unique on it and written sorted by it, so a re-run gives the same bytes.
@@ -160,7 +155,6 @@ TABLE_KEYS <- c(
     source_files = c("school_year", "file_name"),
     source_dictionary = c("school_year", "file_id", "source_column"),
     label_codes = c("school_year", "label_set", "code"),
-    results = setdiff(RESULTS_KEY, "reporting_window"),
     published_cells = RESULTS_KEY,
     published_numbers = c(RESULTS_KEY, "stat"),
     schools = c("school_year", "board_mident", "school_mident"),
@@ -444,22 +438,25 @@ dictionary_for <- function(specs, columns) {
 }
 
 # The tables whose column wording is another table's before any other: the student records are described once, as `students`.
-WORDING_FROM <- list(student_attempts = "students", student_cohort_records = "students")
+WORDING_FROM <- list(
+  student_results = "students",
+  student_other_attempts = c("students", "student_results"),
+  student_cohort_records = "students"
+)
 
 # The tables made from other tables (DERIVED_TABLES) name the columns they add in the spec; the columns they take from another table
-# have no entry of their own and get the wording of the tables they read (`needs`), then of published_cells, results, students (the columns of the student_attempts and
+# have no entry of their own and get the wording of the tables they read (`needs`), then of published_cells, results, students (the columns of the students and
 # student_cohort_records) and student_results, then of the others in alphabetical order.
 inherit_descriptions <- function(dict, derived) {
   main <- c(
     "published_cells",
-    "results",
     "students",
     "student_results"
   )
   wording <- \(table) {
     first <- unique(c(DERIVED_TABLES[[table]]$needs, WORDING_FROM[[table]], main))
     dict |>
-      filter(!table %in% derived, !is.na(description)) |>
+      filter(!table %in% c(names(ANALYSIS_TABLE_KEYS), setdiff(derived, names(WORDING_FROM))), !is.na(description)) |>
       arrange(match(table, first, nomatch = length(first) + 1L), table) |>
       distinct(column, .keep_all = TRUE) |>
       select(column, description) |>
@@ -475,7 +472,45 @@ inherit_descriptions <- function(dict, derived) {
         }),
         description
       )
+    ) |>
+    group_by(table) |>
+    mutate(description = generated_wording(column, description)) |>
+    ungroup()
+}
+
+# The columns every analysis table has in the same pattern are worded from the column they copy or explain: `<x>_na_reason` says why <x> is empty;
+# `board_<x>`, `province_<x>` and `all_students_<x>` are the figure <x> of the organisation above the row or of everyone.
+NA_REASONS_TEXT <- str_c(
+  "not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent (<1%), not_applicable (the measure does not apply to this row) or not_in_source ",
+  "(EQAO publishes no such number for this row); none when the value is present. Never empty."
+)
+COMPARED_WITH <- c(
+  board = "the board the school belongs to",
+  province = "the province",
+  all_students = "all students of the same organisation (the row of the plain table this group row is a part of)"
+)
+generated_wording <- function(column, description) {
+  known <- set_names(description, column)
+  from_pattern <- \(col) {
+    reason <- str_detect(col, "_na_reason$")
+    base <- str_remove(col, "_na_reason$")
+    prefix <- str_extract(base, "^(board|province|all_students)_")
+    value <- str_remove(base, "^(board|province|all_students)_")
+    case_when(
+      reason & !is.na(prefix) ~ str_c(
+        "Why ", base, " is empty. Beside a comparison, not_applicable means the comparison does not apply to the level of the row (a board has no board above it), not_in_source that ",
+        "no row matches this one at that level, otherwise the matched row's own reason: ", NA_REASONS_TEXT
+      ),
+      reason ~ str_c("Why ", base, " is empty: ", NA_REASONS_TEXT),
+      !is.na(prefix) & !is.na(known[value]) ~ str_c(
+        "The same figure as ", value, " for ", unname(COMPARED_WITH[str_remove(prefix, "_$")]), ", matched on school year, release, assessment, eligibility, administration, language, ",
+        "subject and the key columns of the table (and the same student group). Percents and averages only, so that a repeated figure cannot be added up by mistake. ",
+        "Empty where its reason column says why. ", known[value]
+      ),
+      .default = NA_character_
     )
+  }
+  if_else(is.na(description), from_pattern(column), description)
 }
 
 # Stops when a column has no description: every column of every table must be described (the data documents

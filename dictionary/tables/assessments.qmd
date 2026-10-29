@@ -1,12 +1,12 @@
 ---
 toc-depth: 3
-title: "school_met_standard"
+title: "assessments"
 ---
 
 ```{r}
 #| label: table
 #| include: false
-table <- "school_met_standard"
+table <- "assessments"
 ```
 
 {{< include ../_table.qmd >}}

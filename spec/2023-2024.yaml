@@ -2,6 +2,8 @@
 # Copy forward each year and edit only what EQAO changed.
 school_year: 2023-2024
 file_year: 2024                      # the spring year in file names
+registered_count_rule:               # assessments whose registered count the student files cannot rebuild in this year: the organisation flag has no single rule for them (inferred from the real files: Grade 9 registered equals all records to 2023-2024 and the records not excluded from 2024-2025)
+  G9: no_rule
 
 # ---- files -------------------------------------------------------------------------------------
 # {file_year} and {release} are filled in by the pipeline. Every input file must match one rule.
@@ -117,7 +119,7 @@ student_fields:
   StudentID: eqao_yearly_student_id
   TestTaker_ID: {name: test_taker_id, na: ['-1']}
   Administration: {name: administration, labels: administration}
-  Alternative_version: {name: alternative_version, labels: yes_no_unknown}
+  Alternative_version: {name: delivery_mode, labels: delivery_mode_alternative}
   StudentOEN: {name: student_oen, na: ['-1']}
   StudentSASN: {name: student_sasn, na: ['-1']}
   FirstName: first_name
@@ -137,7 +139,7 @@ student_fields:
   Learning_Format: {name: learning_format, labels: learning_format}
   IEP: {name: iep, labels: iep}
   IPRC_Exceptionality: {name: iprc_exceptionality, labels: iprc_exceptionality}
-  AccBraille: {name: acc_braille, labels: acc_braille}
+  AccBraille: {name: braille_version, labels: braille_version}
   AccBrailleRead: {name: acc_braille_reading, labels: acc_braille}
   AccBrailleWrite: {name: acc_braille_writing, labels: acc_braille}
   AccBrailleMath: {name: acc_braille_math, labels: acc_braille}
@@ -229,6 +231,9 @@ label_sets:                          # source token -> readable label. Quote Yes
   grade_share:       {'0': zero_percent, 1to5: 1_to_5_percent, 6to10: 6_to_10_percent, GT10: over_10_percent}   # share of student grades from the EQAO G9 math assessment (TQ)
   isd_language:      {en: english}                       # a French (fr) ISD file is rejected, as in the aggregate files
   yes_no_unknown:    {'-1': missing_unknown, '0': 'no', '1': 'yes'}
+  grade_taught: {Grade 3: grade_3, Grade 6: grade_6, Grade 9: grade_9, OSSLT: osslt}   # teacher questionnaire Grade column (observed)
+  school_level: {Elementary: elementary, Secondary: secondary}   # principal questionnaire SchoolLevel column (observed)
+  delivery_mode_alternative: {'-1': missing_unknown, '0': online, '1': alternative_version}   # Alternative_version: a version other than the e-assessment system
   isd_gender:        {'-1': missing_unknown, '1': male, '2': female}
   isd_first_language: {'-1': missing_unknown, '1': english, '2': other_than_english}
   isd_born_outside_canada: {'-1': missing_unknown, '1': 'yes', '2': 'no'}
@@ -240,22 +245,21 @@ label_sets:                          # source token -> readable label. Quote Yes
   student_type:      {'-1': missing_unknown, '0': not_applicable, '1': home_schooled, '2': section_23, '3': adult, '4': mature, '5': e_learning, '6': independent_study, '7': independent_learning_centre}
   term_format:       {'-1': missing_unknown, '1': semestered, '2': full_year, '3': quadmestered, '4': octomestered, '5': other}
   acc_braille:       {'-1': missing_unknown, '0': 'no', '1': not_used, '2': not_used, '3': contracted, '4': uncontracted}   # 1, 2 are "n/a" in EQAO's English table
+  braille_version: {'-1': missing_unknown, '0': none, '1': not_used, '2': not_used, '3': contracted, '4': uncontracted}   # the accommodation table's 0 is no; none in every year
   acc_assistive_tech: {'-1': missing_unknown, '0': 'no', '1': other_tool, '2': read_and_write_chrome_extension}
-  isd_level:         {'-9': missing_unknown, '0': below_level_1, '1': level_1, '2': level_2, '3': level_3, '4': level_4, W: withheld, P: pended}   # 2023-24 G9 table says W (Withheld); 2024-25 says W/R
+  isd_level:         {'-9': missing_unknown, '0': below_level_1, '1': level_1, '2': level_2, '3': level_3, '4': level_4, W: withheld, P: pended}   # 2023-2024 G9 table says W (Withheld); 2024-2025 says W/R
   include:           {'0': excluded_not_eligible, '1': included, '2': included_as_no_data_case_2, '3': included_as_no_data_case_3, '4': included_as_no_data_case_4, '5': excluded_not_fully_participating}
   sq_include:        {'0': not_reported, '1': school, '2': board, '3': school_and_board, '4': provincial, '5': school_and_provincial, '6': board_and_provincial, '7': school_board_and_provincial}
   updated_pr:        {'-1': original_change_required_all_levels, '99': original_change_required_board_school_only, '0': original_no_change_required, '1': new_all_levels, '2': new_board_and_school, '3': new_school_only, '4': new_individual_only}
-  isd_agreement:     {'-9': missing_unknown, '0': no_data, '1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree}
-  isd_agreement_not_administered: {'-9': missing_unknown, '-7': not_administered_in_fall, '0': no_data, '1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree}   # G10 Persevere_FeelPrepared, 2023-24
-  isd_frequency:     {'-9': missing_unknown, '0': no_data, '1': never, '2': hardly_ever, '3': sometimes, '4': often, '5': all_the_time}
-  isd_yes_no_not_sure: {'-9': missing_unknown, '0': no_data, '1': 'yes', '2': 'no', '3': not_sure}
-  isd_home_language_use: {'-9': missing_unknown, '0': no_data, '1': only_english, '2': mostly_english, '3': english_and_other_equally, '4': mostly_other_language, '5': only_other_language}
+  isd_agreement:     {'-9': missing_unknown, '0': response_missing, '1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree}
+  isd_agreement_not_administered: {'-9': missing_unknown, '-7': not_administered, '0': response_missing, '1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree}   # G10 Persevere_FeelPrepared, 2023-2024
+  isd_frequency:     {'-9': missing_unknown, '0': response_missing, '1': never, '2': hardly_ever, '3': sometimes, '4': often, '5': all_the_time}
+  isd_yes_no_not_sure: {'-9': missing_unknown, '0': response_missing, '1': 'yes', '2': 'no', '3': not_sure}
+  isd_home_language_use: {'-9': missing_unknown, '0': response_missing, '1': only_english, '2': mostly_english, '3': english_and_other_equally, '4': mostly_other_language, '5': only_other_language}
   isd_exemption:     {'-1': missing_unknown, '0': not_exempt, '1': exempt}
   level_g36:         {'-1': no_information, '0': below_level_1, '1': level_1, '2': level_2, '3': level_3, '4': level_4, A: absent, B: no_data, W: withheld, W or/ou R: withheld, Q: not_required, X: exempt, NFP: not_fully_participating}   # Q only on R and W
   student_type_g36:  {'-1': missing_unknown, '0': not_applicable, '1': home_schooled, '2': section_23}
   isd_time_in_canada_g36: {'-1': missing_unknown, '0': blank_or_ambiguous, '1': under_1_year, '2': 1_to_under_2_years, '3': 2_to_under_3_years, '4': 3_to_under_5_years, '5': 5_or_more_years}
-  spec_perm_temp_g36: {'-1': missing_unknown, '0': no_permission, '1': principal_permission_temporary_condition}
-  spec_perm_moved_g36: {'-1': missing_unknown, '0': no_permission, '1': principal_permission_recent_arrival}
   include_g10:       {'0': excluded_not_eligible, '1': included, '2': included_as_no_data_case_2, '3': included_as_no_data_case_3, '4': included_as_no_data_case_4, '5': excluded_not_fully_participating, '99': excluded_post_reporting_update}
   osslt_outcome:     {'-9': missing, '0': pending, '1': successful, '2': not_yet_successful, '3': absent, '4': fulfilling_via_osslc, '5': deferred, '6': exempted, '10': withheld, '11': insufficient_evidence}
   active_record:     {'0': excluded, '1': included_wrote, '2': included_did_not_write, '10': excluded_updated, '11': included_wrote_updated, '12': included_did_not_write_updated, '99': included_original_updated}
@@ -264,11 +268,11 @@ label_sets:                          # source token -> readable label. Quote Yes
   kindergarten:      {'-1': missing_unknown, '1': attended_full_day, '2': did_not_attend_full_day}
   early_language_learner: {'0': not_early_language_learner, '1': early_language_learner}
   level_of_study_language: {'-1': missing_unknown, '0': not_applicable, '1': academic, '2': applied, '3': locally_developed, '4': esl_eld, '5': other}
-  first_time_eligible_year: {'-1': missing_unknown, '0': not_applicable, '19': 2019_20_or_earlier, '20': 2020_21, '21': 2021_22, '22': 2022_23}   # EQAO's 2023-24 table stops at 22 (2022-23); a 23 would be likely, and unknown codes fail the run
-  non_participation_status: {'-1': missing, '0': participating, '1': exempted, '2': deferred, '3': fulfilling_via_osslc, '4': fte_not_successful_fall_fulfilling_via_osslc}   # 4: EQAO's text is cut off (meaning inferred)
-  isd_agreement_3pt: {'-9': missing_unknown, '0': no_data, '1': disagree, '2': not_sure, '3': agree}
-  isd_agreement_3pt_not_administered: {'-9': missing_unknown, '-7': not_administered, '0': no_data, '1': disagree, '2': not_sure, '3': agree}
-  isd_frequency_3pt: {'-9': missing_unknown, '0': no_data, '1': almost_never, '2': sometimes, '3': most_of_the_time}
+  first_time_eligible_year: {'-1': missing_unknown, '0': not_applicable, '19': '2019-2020 or earlier', '20': 2020-2021, '21': 2021-2022, '22': 2022-2023}   # EQAO's 2023-2024 table stops at 22 (2022-2023); a 23 would be likely, and unknown codes fail the run
+  non_participation_status: {'-1': missing_unknown, '0': participating, '1': exempted, '2': deferred, '3': fulfilling_via_osslc, '4': fte_not_successful_fall_fulfilling_via_osslc}   # 4: EQAO's text is cut off (meaning inferred)
+  isd_agreement_3pt: {'-9': missing_unknown, '0': response_missing, '1': disagree, '2': not_sure, '3': agree}
+  isd_agreement_3pt_not_administered: {'-9': missing_unknown, '-7': not_administered, '0': response_missing, '1': disagree, '2': not_sure, '3': agree}
+  isd_frequency_3pt: {'-9': missing_unknown, '0': response_missing, '1': almost_never, '2': sometimes, '3': most_of_the_time}
   yes_no_not_sure:   {'1': 'yes', '2': 'no', '3': not_sure, '9': response_missing}
   home_language_use: {'1': only_english, '2': mostly_english, '3': english_and_other_equally, '4': mostly_other_language, '5': only_other_language, '9': response_missing}
   frequency:         {'1': never, '2': hardly_ever, '3': sometimes, '4': often, '5': all_the_time, '9': response_missing}
@@ -330,7 +334,7 @@ columns:
       - {variable: [Number, Algebra, Data, Spatial, KU, AP, TH], stat: [Avg, Med, Min, Max, Middle50], category: [NE1, L1, L2, L3, L4], labels: achievement_level}
   g6_ss:
     id_columns: {Lang: {name: language, labels: language}}
-    absent_id_columns: [Language]   # EQAO spells it Lang in 2023-24 SS files (observed)
+    absent_id_columns: [Language]   # EQAO spells it Lang in 2023-2024 SS files (observed)
     template: '{stat}_PctCorrect_{variable}[_{subgroup}][_{category}]'
     families:
       - {variable: {FullyParticipating_Math: fully_participating_math}, template: '{stat}{variable}', stat: [cnt]}
@@ -4109,7 +4113,7 @@ columns:
   g10_pe_sq_7: *g10_sq_7
   g10_pe_sq_8: *g10_sq_8
   tq_main:
-    id_columns: {Grade: grade}         # teacher's grade; values not documented
+    id_columns: {Grade: {name: grade, labels: grade_taught}}   # the grade the teacher teaches: Grade 3, Grade 6, Grade 9 or OSSLT (observed, the real files)
     absent_id_columns: [SchoolMident, SchoolName]   # TQ/PQ are board-level: no school columns (observed)
     template: '{stat}{variable}_{category}'
     families:
@@ -4247,7 +4251,7 @@ columns:
         labels: frequency_never_always
       - {variable: [Use_G9MathGrade], category: ['0', 1to5, 6to10, GT10], labels: grade_share, template: '{stat}{variable}_{category}'}
   pq_main:
-    id_columns: {SchoolLevel: school_level}
+    id_columns: {SchoolLevel: {name: school_level, labels: school_level}}
     absent_id_columns: [SchoolMident, SchoolName]
     template: '{stat}{variable}_{category}'
     families:
@@ -4439,8 +4443,8 @@ columns:
     student_fields:                  # code lists that differ from the shared entry
       StudentType: {name: student_type, labels: student_type_g36}
       TimeInCanada: {name: time_in_canada, labels: isd_time_in_canada_g36}
-      SpecPermTemp: {name: spec_perm_temp, labels: spec_perm_temp_g36}
-      SpecPermMoved: {name: spec_perm_moved, labels: spec_perm_moved_g36}
+      SpecPermTemp: {name: spec_perm_temp, labels: yes_no_unknown}
+      SpecPermMoved: {name: spec_perm_moved, labels: yes_no_unknown}
     template: '{variable}'
     students: [StudentID, TestTaker_ID, Grade, Alternative_version, StudentOEN, StudentSASN, FirstName, LastName, Gender, DateofBirth, StudentType, OutOfProvinceResidence, FrenchImmersionOption, JrKinderGarten, SrKinderGarten, DateEnteredSchool, DateEnteredBoard, FirstLanguage, BornOutsideCanada, TimeInCanada, LanguageLearner, EarlyLanguageLearner, Learning_Format, IEP, IPRC_Exceptionality, AccSignRead, AccSignWrite, AccSignMath, AccBrailleRead, AccBrailleWrite, AccBrailleMath, AccAssistiveTechRead, AccAssistiveTechWrite, AccAssistiveTechMath, AccScribingRead, AccScribingWrite, AccScribingMath, SpecPermTemp, SpecPermMoved, SpecEdNoExpectationReadWrite, SpecEdNoExpectationMath]
     families:
@@ -5096,7 +5100,7 @@ columns:
 
   g9_ss:
     id_columns: {Lang: {name: language, labels: language}}
-    absent_id_columns: [Language]   # EQAO spells it Lang in 2023-24 SS files (observed)
+    absent_id_columns: [Language]   # EQAO spells it Lang in 2023-2024 SS files (observed)
     template: '{stat}_PctCorrect_{variable}[_{subgroup}][_{category}]'
     families:
       - {variable: {FullyParticipating_Math: fully_participating_math}, template: '{stat}{variable}', stat: [cnt]}

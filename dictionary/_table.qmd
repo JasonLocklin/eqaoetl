@@ -47,7 +47,8 @@ if (nrow(object) == 0) {
   if (
     table %in%
       c(
-        "student_attempts",
+        "students",
+        "student_other_attempts",
         "student_cohort_records",
         "student_results",
         "student_prior_grade_results",
@@ -64,9 +65,34 @@ if (nrow(object) == 0) {
 ```
 
 ```{r}
+#| label: table-counting
+#| results: asis
+if (nrow(object) > 0 && table %in% c("students", "student_results", "student_other_attempts")) {
+  cat(
+    "## Counting students as EQAO does\n\n",
+    "A row is not a counted student: a record is in a published figure when its counting column says so. ",
+    "Count the fully participating students of a subject, the base of the achievement rates, from `student_results`:\n\n",
+    "```r\n",
+    "tbl(con, \"student_results\") |>\n",
+    "  filter(counts_in_overall_fully_participating, subject == \"reading\") |>\n",
+    "  count(school_mident)\n",
+    "```\n\n",
+    "`counts_in_overall_registered` is the base of a participation rate. It is empty (with `counts_in_overall_registered_na_reason`) in 2021-2022 and 2022-2023, whose flags cannot tell the students EQAO left out from the non-participants, and in Grade 9 of 2023-2024; `filter()` drops those rows, so use the published `registered_count` there. ",
+    "`students` has the two student-level versions, `counts_as_fully_participating_any_subject` and `counts_as_registered_any_subject`, named after the published figures they rebuild: ",
+    "`summarise(rate = mean(counts_as_fully_participating_any_subject[counts_as_registered_any_subject]))` is a participation rate for the years that have both.\n\n",
+    "A Grade 10 student who wrote in the fall and the spring has the marked sitting in `students` and `student_results` and the other in `student_other_attempts`. EQAO\u2019s fall and spring figures count every included sitting of the administration, so `bind_rows()` of the two tables and a filter on `counts_in_administration_fully_participating` gives them; ",
+    "`student_other_attempts` has no `counts_in_overall_` column, so a repeat sitting is never counted in the overall figure.\n\n",
+    "A Grade 9 student with a winter and a spring sitting that EQAO includes is counted twice in its school and board figures, and has two rows here. `filter(best_sitting)` keeps one record per student (the higher level, then the higher dot score, then the later sitting; EQAO gives no rule), about 24 fewer than EQAO\u2019s figures over four years. ",
+    "EQAO\u2019s special education group is `iep == \"has_iep\" & !iprc_gifted`. The province flag (`include_provincial`) differs from the school flag for a few hundred records, so a province figure cannot be rebuilt from one board\u2019s students.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
 #| label: table-select
 #| results: asis
-if (nrow(object) > 0 && table == "results") {
+if (nrow(object) > 0 && table == "published_cells") {
   cat(
     "## Selecting one figure\n\n",
     "A row is one published figure, so a query names every column that tells figures apart; leave one out and the rows of several figures are added together. ",
@@ -75,7 +101,7 @@ if (nrow(object) > 0 && table == "results") {
     "A column that does not apply holds `none`. Leave out the rows with `is_rollup == 1` when you add the categories of an indicator, because they are the total of the others. ",
     "The lists below show which values each column takes.\n\n",
     "```r\n",
-    "tbl(con, \"results\") |>\n",
+    "tbl(con, \"published_cells\") |>\n",
     "  filter(\n",
     "    product == \"achievement\", assessment == \"G9\", indicator == \"overall_achievement\", subject == \"mathematics\",\n",
     "    category == \"level_3_or_4\", subgroup == \"all\", org_level == \"board\"\n",
@@ -102,7 +128,7 @@ if (nrow(object) > 0) {
 #| results: asis
 if (nrow(object) > 0) {
   con <- eqao_connect(flow, root)
-  if (table == "results") {
+  if (table == "published_cells") {
     cat(
       "\n## Values of the grouping columns\n\n",
       "The values to filter or group on, from the ",
@@ -130,15 +156,11 @@ if (nrow(object) > 0) {
       sep = ""
     )
     show_indicators(con)
-  } else if (table %in% c("published_cells", "published_numbers")) {
+  } else if (table == "published_numbers") {
     cat(
       "\n## Values of the grouping columns\n\n",
-      "The grouping columns take the values listed on the [results](results.qmd) page, and the indicators and their categories are listed there. ",
-      if (table == "published_cells") {
-        "`reporting_window` is the one column `results` does not have."
-      } else {
-        "`stat` names which value column of `published_cells` the number is."
-      },
+      "The grouping columns take the values listed on the [published_cells](published_cells.qmd) page, and the indicators and their categories are listed there. ",
+      "`stat` names which value column of `published_cells` the number is.",
       "\n\n",
       sep = ""
     )

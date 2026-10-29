@@ -1,12 +1,12 @@
 ---
 toc-depth: 3
-title: "province_achievement"
+title: "levels"
 ---
 
 ```{r}
 #| label: table
 #| include: false
-table <- "province_achievement"
+table <- "levels"
 ```
 
 {{< include ../_table.qmd >}}

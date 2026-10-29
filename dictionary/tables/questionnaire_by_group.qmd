@@ -1,12 +1,12 @@
 ---
 toc-depth: 3
-title: "school_achievement_by_group"
+title: "questionnaire_by_group"
 ---
 
 ```{r}
 #| label: table
 #| include: false
-table <- "school_achievement_by_group"
+table <- "questionnaire_by_group"
 ```
 
 {{< include ../_table.qmd >}}

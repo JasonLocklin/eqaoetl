@@ -486,20 +486,21 @@ tables_produced <- function(spec) {
     map(\(block) {
       c(
         map_chr(block$families %||% list(), \(family) {
-          family$table %||% "results"
+          family$table %||% "published_cells"
         }),
         if (!is.null(block$students)) "students"
       )
     }) |>
     unlist()
-  tables <- unique(c("results", from_blocks))
+  tables <- unique(c("published_cells", from_blocks))
   if ("students" %in% tables) c(tables, "student_missing_reasons") else tables
 }
 
 # The tables written for the student-level files (_02_tidy.qmd splits `students` and `student_results` by product): each has a dictionary
 # entry with a description. Their columns are described by the `students` and `student_results` entries (see WORDING_FROM in tables.R).
 WRITTEN_STUDENT_TABLES <- c(
-  "student_attempts",
+  "students",
+  "student_other_attempts",
   "student_cohort_records",
   "student_results",
   "student_prior_grade_results",
@@ -521,9 +522,9 @@ check_dictionary <- function(spec) {
   })
   results_gaps <- setdiff(
     unique(c(RESULTS_DERIVED, na.omit(id_names))),
-    names(d$results$columns)
+    names(d$published_cells$columns)
   )
-  results_blank <- names(keep(d$results$columns, is_blank))
+  results_blank <- names(keep(d$published_cells$columns, is_blank))
   files_gaps <- setdiff(SOURCE_FILES_COLUMNS, names(d$source_files$columns))
   spec_gaps <- list(
     source_dictionary = SOURCE_DICTIONARY_COLUMNS,
@@ -531,7 +532,7 @@ check_dictionary <- function(spec) {
   ) |>
     imap(\(columns, table) setdiff(columns, names(d[[table]]$columns))) |>
     keep(\(columns) length(columns) > 0)
-  student_tables <- setdiff(intersect(names(d), tables_used), "results")
+  student_tables <- setdiff(intersect(names(d), tables_used), "published_cells")
   student_gaps <- set_names(student_tables) |>
     map(\(table) {
       setdiff(student_required(spec, table), names(d[[table]]$columns))
@@ -578,7 +579,7 @@ check_dictionary <- function(spec) {
         "error",
         "dictionary",
         results_gaps,
-        "results column is not described"
+        "published_cells column is not described"
       )
     },
     if (length(results_blank)) {

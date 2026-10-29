@@ -33,7 +33,7 @@ Any other tool reads `<dataset>/<table>.parquet` directly. The [setup page](setu
 
 ## The tables {#tables}
 
-Start with [results](dictionary/tables/results.qmd): it holds the figures EQAO published. The pages describe the restricted dataset (the public one when that is all that is built). The public dataset has the same tables except the student tables, and its
+Start with [results](dictionary/tables/results.qmd): how many students were registered, how many fully participated and how many met the provincial standard, for every school, board and the province, with the board's and the province's figure beside every row. The pages describe the restricted dataset (the public one when that is all that is built). The public dataset has the same tables except the student tables, and its
 rows are the suppressed ones.
 
 ```{r}
@@ -50,22 +50,22 @@ if (is.na(flow)) {
       is.na(.data$flow) | .data$flow == !!flow,
       name != "dictionary"
     )
-  # the analysis tables are <level>_<family>: one group per organisation level, found by name
-  of_level <- \(level) sort(str_subset(all_tables$name, str_c("^", level, "_")))
   groups <- list(
-    Results = c("results", "published_cells", "published_numbers"),
-    `School tables` = of_level("school"),
-    `Board tables` = of_level("board"),
-    `Province tables` = of_level("province"),
+    `Figures: start here` = c("results", "results_by_group", "levels", "levels_by_group", "participation", "assessments", "profile"),
+    Questionnaires = c("questionnaire", "questionnaire_by_group"),
+    `Strands and skills` = c("strands", "strands_by_group"),
+    Cohorts = c("cohorts", "cohort_results", "cohort_transitions"),
+    `Every published number` = c("published_cells", "published_numbers"),
     `Schools, boards and coverage` = c("schools", "boards", "coverage"),
     Students = c(
-      "student_attempts",
-      "student_cohort_records",
+      "students",
       "student_results",
+      "student_other_attempts",
       "student_prior_grade_results",
-      "student_cohort_results",
       "student_answers",
-      "student_missing_reasons"
+      "student_missing_reasons",
+      "student_cohort_records",
+      "student_cohort_results"
     ),
     `The source files and the spec` = c(
       "source_files",

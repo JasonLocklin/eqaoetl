@@ -1,8 +1,11 @@
 ---
-title: "HWDSB EQAO Results 2026"
+title: "EQAO Results"
 subtitle: "Board and School Summaries"
 author: "David Kanters - Research and Analytics"
 date: today
+params:
+  # The board of the report, by its member number. Empty: the one board that the dataset holds.
+  board: ""
 format:
   html:
     toc: true
@@ -22,7 +25,8 @@ editor: visual
 #| message: false
 # The board report of the legacy report script, with the same text, tables and figures, read from the tidy dataset.
 # The legacy version built one wide table from the raw CSV files (a column per measure, subject and student group) and
-# picked columns by pasted names. Here every figure is a row of `results`: the measure is a filter, not a column name.
+# picked columns by pasted names. Here each figure is a row of `results` (all students) or `results_by_group` (a student
+# group), and `participation` is read from `assessments` and `results`: the measure is a filter, not a column name.
 # install the packages this document uses, if they are missing
 for (p in c(
   "DBI",
@@ -57,52 +61,66 @@ invisible(dbExecute(
 ```{r tables}
 #| code-fold: true
 #| code-summary: "Tables the report uses"
-# Board and school rows of each year's own figures, for all students and the four student groups of the report.
-# With both flows in the dataset `results` is the unsuppressed release, the one the legacy report read.
-results <- tbl(con, "results") |>
+# The board of the report: the `board` parameter, or the one board that the dataset holds. Several boards without a
+# parameter, or none, leave `board_mident` empty and the report says so below.
+boards <- tbl(con, "results") |>
+  filter(org_level == "board") |>
+  distinct(board_mident, board_name) |>
+  collect()
+board_mident <- if (nzchar(params$board)) {
+  params$board
+} else if (nrow(boards) == 1) {
+  boards$board_mident
+} else {
+  NA_character_
+}
+board_name <- boards$board_name[boards$board_mident %in% board_mident][1]
+
+# The figures of the board and of its schools, for the whole year of Grade 10 (`overall`). With both flows in the dataset
+# `results` is the unsuppressed release, the one the legacy report read.
+board_figures <- function(table) {
+  tbl(con, table) |>
+    filter(
+      board_mident == !!board_mident,
+      org_level %in% c("board", "school"),
+      administration %in% c("none", "overall")
+    ) |>
+    mutate(measure = if_else(assessment == "G10", eligibility, subject))
+}
+
+# Percent of students at the provincial standard (levels 3 and 4; Grade 10: successful) in Grades 3, 6 and 9 by subject
+# and in Grade 10 by eligibility, for all students and the four student groups of the report.
+all_students <- board_figures("results") |>
+  transmute(
+    school_year,
+    assessment,
+    org_level,
+    school_mident,
+    school_name,
+    measure,
+    subgroup = "all",
+    percent = met_standard_percent
+  )
+student_groups <- board_figures("results_by_group") |>
   filter(
-    product == "achievement",
-    org_level %in% c("board", "school"),
+    group_type %in% c("gender", "language_learner", "special_education_needs"),
     subgroup %in%
       c(
-        "all",
         "male",
         "female",
         "english_language_learner",
         "special_education_needs"
       )
-  )
-
-# Percent of students at the provincial standard (levels 3 and 4) in Grades 3, 6 and 9, by subject.
-at_standard <- results |>
-  filter(indicator == "overall_achievement", category == "level_3_or_4") |>
-  select(
-    school_year,
-    assessment,
-    org_level,
-    school_mident,
-    school_name,
-    subject,
-    subgroup,
-    percent
-  )
-
-# Percent successful on the OSSLT (Grade 10), whole-year figure, by eligibility: the report shows it beside the subjects.
-osslt_success <- results |>
-  filter(
-    assessment == "G10",
-    indicator == "successful",
-    administration == "overall"
   ) |>
-  select(
+  transmute(
     school_year,
     assessment,
     org_level,
     school_mident,
     school_name,
-    subject = eligibility,
+    measure,
     subgroup,
-    percent
+    percent = met_standard_percent
   )
 
 subject_names <- c(
@@ -126,7 +144,7 @@ eligibility_names <- c(
 
 # One row per year, organisation, grade, subject and student group; `value` is a proportion from 0 to 1, empty where
 # EQAO publishes no percent. A year, grade and subject without a single percent is left out.
-standard <- union_all(at_standard, osslt_success) |>
+standard <- union_all(all_students, student_groups) |>
   collect() |>
   transmute(
     year = as.integer(str_sub(school_year, 6, 9)),
@@ -134,7 +152,7 @@ standard <- union_all(at_standard, osslt_success) |>
     org_level,
     school_mident = as.character(school_mident),
     school_name,
-    Subject = factor(subject_names[subject], levels = subject_names),
+    Subject = factor(subject_names[measure], levels = subject_names),
     group = factor(group_names[subgroup], levels = group_names),
     value = percent / 100
   ) |>
@@ -144,17 +162,31 @@ standard <- union_all(at_standard, osslt_success) |>
   ) |>
   arrange(year, org_level, school_mident, grade, Subject, group)
 
-# Board participation: percent of students fully participating, Grades 3, 6, 9, and Grade 10 by eligibility.
-participation <- results |>
-  filter(
-    org_level == "board",
-    indicator == "fully_participating",
-    subgroup == "all",
-    subject == "none",
-    administration %in% c("none", "overall"),
-    !is.na(percent)
-  ) |>
-  select(school_year, assessment, eligibility, percent) |>
+# Board participation: percent of students fully participating. Grades 3 and 6: in at least one subject (`assessments`);
+# Grade 9: in mathematics, Grade 10: in the OSSLT, by eligibility (`results`).
+participation <- union_all(
+  tbl(con, "assessments") |>
+    filter(
+      board_mident == !!board_mident,
+      org_level == "board",
+      assessment %in% c("G3", "G6")
+    ) |>
+    transmute(
+      school_year,
+      assessment,
+      eligibility,
+      percent = fully_participating_any_subject_percent
+    ),
+  board_figures("results") |>
+    filter(org_level == "board", assessment %in% c("G9", "G10")) |>
+    transmute(
+      school_year,
+      assessment,
+      eligibility,
+      percent = fully_participating_percent
+    )
+) |>
+  filter(!is.na(percent)) |>
   collect() |>
   transmute(
     year = as.integer(str_sub(school_year, 6, 9)),
@@ -305,6 +337,57 @@ osslt_narrative_summary <- function() {
     ", ",
     paste(pieces, collapse = "; "),
     "."
+  )
+}
+
+# The sentence of "Achievement by Year": the board's grade and subject series (OSSLT included), first year against the latest.
+trend_summary <- function() {
+  moves <- board_all |>
+    summarise(
+      move = sign(round(last(value) - first(value), 6)),
+      first_year = min(year),
+      .by = c(Subject, grade)
+    ) |>
+    filter(first_year < latest_year)
+  counts <- c(
+    rose = sum(moves$move > 0),
+    fell = sum(moves$move < 0),
+    "was unchanged" = sum(moves$move == 0)
+  )
+  paste0(
+    "Between ",
+    min(moves$first_year),
+    " and ",
+    latest_year,
+    ", the proportion of students meeting the provincial standard (or successful on the OSSLT) ",
+    paste(
+      names(counts)[counts > 0],
+      "in",
+      counts[counts > 0],
+      "of",
+      nrow(moves),
+      "grade and subject series",
+      collapse = ", "
+    ),
+    "."
+  )
+}
+
+# The sentence of "Achievement by Student Group": the special education results of the year against the year before.
+spec_ed_summary <- function() {
+  rows <- board |>
+    filter(group == "Spec Ed", grade != 10, year == latest_year, !is.na(change))
+  if (nrow(rows) == 0) {
+    return("No change from the previous year is available for students receiving special education supports.")
+  }
+  paste0(
+    "Among students receiving special education supports, the proportion meeting the provincial standard improved in ",
+    sum(rows$change > 0),
+    " of ",
+    nrow(rows),
+    " grade and subject results of ",
+    latest_year,
+    " compared with the previous year."
   )
 }
 
@@ -582,16 +665,27 @@ student_group_table <- function(table, group_width, ...) {
 ```{r}
 #| label: needs-board-results
 #| results: asis
-# The report is the board's own: it needs the board rows of Grades 3, 6, 9 and 10. On a dataset without them it says so and stops here,
-# so that the site renders on any dataset.
+# The report is one board's own: it needs the board rows of Grades 3, 6, 9 and 10. On a dataset without them, or with
+# several boards and no `board` parameter, it says so and stops here, so that the site renders on any dataset.
 needed <- c(3, 6, 9, 10)
 has <- needed %in% standard$grade[standard$org_level == "board"]
-if (!all(has)) {
+if (is.na(board_mident) || !all(has)) {
   cat(
     "::: {.callout-note}\n## This report needs a board's own results\n",
-    "The dataset has no board results for Grade ",
-    str_c(needed[!has], collapse = ", "),
-    ". The report reads the board rows of Grades 3, 6, 9 and 10 of the restricted dataset.\n:::\n",
+    if (is.na(board_mident)) {
+      str_c(
+        "The dataset has ",
+        nrow(boards),
+        " boards: set the `board` parameter of this document to the member number of one of them.",
+        "\n:::\n"
+      )
+    } else {
+      str_c(
+        "The dataset has no board results for Grade ",
+        str_c(needed[!has], collapse = ", "),
+        ". The report reads the board rows of Grades 3, 6, 9 and 10 of the restricted dataset.\n:::\n"
+      )
+    },
     sep = ""
   )
   knitr::knit_exit()
@@ -600,7 +694,7 @@ if (!all(has)) {
 
 # Executive Summary
 
-This report provides a summary of EQAO results for Grades 3, 6, and 9, and Grade 10 OSSLT results for `r latest_year` at the Board and School levels.
+This report provides a summary of EQAO results of the `r board_name` for Grades 3, 6, and 9, and Grade 10 OSSLT results for `r latest_year` at the Board and School levels.
 
 `r subject_narrative_summary("Reading")`
 
@@ -735,7 +829,7 @@ participation |>
 
 # Achievement by Year
 
-Achievement results appear to be stable or improving across grades and subjects over time. This pattern contrasts with broader international trends, as many OECD countries have reported declines in Reading and Mathematics performance in recent assessment cycles, including those highlighted in the [PISA 2025 Results](https://www.oecd.org/en/publications/pisa-2025-results-volume-i_73451bc5-en.html).
+`r trend_summary()`
 
 ```{r}
 #| label: achievement-trends
@@ -855,7 +949,7 @@ schools |>
 
 # Achievement by Student Group
 
-Of note is the increase in EQAO scores from 2025 to 2026 among students receiving special education supports. Collaborative efforts between the math facilitators and the special educaiton department over the past year appear to be making an impact.
+`r spec_ed_summary()`
 
 ```{r}
 #| label: equity-summary

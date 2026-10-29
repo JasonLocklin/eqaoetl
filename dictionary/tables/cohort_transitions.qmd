@@ -1,12 +1,12 @@
 ---
 toc-depth: 3
-title: "student_attempts"
+title: "cohort_transitions"
 ---
 
 ```{r}
 #| label: table
 #| include: false
-table <- "student_attempts"
+table <- "cohort_transitions"
 ```
 
 {{< include ../_table.qmd >}}

@@ -11,6 +11,7 @@ How to set up the raw data, build the dataset and open this site. The folder you
 2. **Say where the data goes.** Set the environment variable `EQAO_DATA` to the folder that will hold the two datasets, `restricted/` and `public/`. In
    `~/.Renviron` (`usethis::edit_r_environ()` opens it) add one line, `EQAO_DATA=D:/eqao/data_clean`, and restart R. The build documents write
    there and the dictionary and the examples read from there. Without it, everything uses `data_clean/` in the project folder.
+   The build lets its database use 6 GB of memory and spills the rest to disk; on a computer with plenty of memory, set `EQAO_MEMORY_LIMIT` (for example `12GB`) the same way.
 3. **Copy the EQAO files** into `data_raw/`, as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (`data_raw/README.md`).
 4. **Build everything**: `quarto render`. It installs the R packages that are missing, checks the computer and the file names in `data_raw/` (a failure says
    what to fix, and a file name that no spec recognises is listed: `spec/README.md` says how to add a rule for it), renders the four build documents
@@ -58,4 +59,4 @@ con.sql("SET file_search_path = '<the folder>'")
 A database file written by DuckDB 2.0 or newer cannot be opened by DuckDB 1.x (the reverse works), so open it with the version that built it or a newer one; the parquet files read in any version.
 
 The database holds no data: delete it and the parquet files are all there is (the macros are the one thing only the database has).
-The [examples](docs/examples.qmd) show the same analyses with dplyr on DuckDB and with arrow on the parquet files.
+The [examples](docs/examples.qmd) answer common questions with dplyr on DuckDB; the first ones show the same code on the parquet files with arrow.

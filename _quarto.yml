@@ -13,24 +13,26 @@ project:
     - 02_tidy_restricted.qmd
     - index.qmd
     - dictionary/tables/results.qmd
+    - dictionary/tables/results_by_group.qmd
+    - dictionary/tables/levels.qmd
+    - dictionary/tables/levels_by_group.qmd
+    - dictionary/tables/participation.qmd
+    - dictionary/tables/assessments.qmd
+    - dictionary/tables/profile.qmd
+    - dictionary/tables/questionnaire.qmd
+    - dictionary/tables/questionnaire_by_group.qmd
+    - dictionary/tables/strands.qmd
+    - dictionary/tables/strands_by_group.qmd
+    - dictionary/tables/cohorts.qmd
+    - dictionary/tables/cohort_results.qmd
+    - dictionary/tables/cohort_transitions.qmd
     - dictionary/tables/published_cells.qmd
     - dictionary/tables/published_numbers.qmd
-    - dictionary/tables/school_achievement.qmd
-    - dictionary/tables/school_achievement_by_group.qmd
-    - dictionary/tables/school_met_standard.qmd
-    - dictionary/tables/school_met_standard_by_group.qmd
-    - dictionary/tables/board_achievement.qmd
-    - dictionary/tables/board_achievement_by_group.qmd
-    - dictionary/tables/board_met_standard.qmd
-    - dictionary/tables/board_met_standard_by_group.qmd
-    - dictionary/tables/province_achievement.qmd
-    - dictionary/tables/province_achievement_by_group.qmd
-    - dictionary/tables/province_met_standard.qmd
-    - dictionary/tables/province_met_standard_by_group.qmd
     - dictionary/tables/schools.qmd
     - dictionary/tables/boards.qmd
     - dictionary/tables/coverage.qmd
-    - dictionary/tables/student_attempts.qmd
+    - dictionary/tables/students.qmd
+    - dictionary/tables/student_other_attempts.qmd
     - dictionary/tables/student_cohort_records.qmd
     - dictionary/tables/student_results.qmd
     - dictionary/tables/student_prior_grade_results.qmd
@@ -73,29 +75,32 @@ website:
       - section: "Data dictionary"
         href: index.qmd
         contents:
-          - section: "Results"
+          - section: "Figures"
             contents:
               - dictionary/tables/results.qmd
+              - dictionary/tables/results_by_group.qmd
+              - dictionary/tables/levels.qmd
+              - dictionary/tables/levels_by_group.qmd
+              - dictionary/tables/participation.qmd
+              - dictionary/tables/assessments.qmd
+              - dictionary/tables/profile.qmd
+          - section: "Questionnaires"
+            contents:
+              - dictionary/tables/questionnaire.qmd
+              - dictionary/tables/questionnaire_by_group.qmd
+          - section: "Strands and skills"
+            contents:
+              - dictionary/tables/strands.qmd
+              - dictionary/tables/strands_by_group.qmd
+          - section: "Cohorts"
+            contents:
+              - dictionary/tables/cohorts.qmd
+              - dictionary/tables/cohort_results.qmd
+              - dictionary/tables/cohort_transitions.qmd
+          - section: "Every published number"
+            contents:
               - dictionary/tables/published_cells.qmd
               - dictionary/tables/published_numbers.qmd
-          - section: "School tables"
-            contents:
-              - dictionary/tables/school_achievement.qmd
-              - dictionary/tables/school_achievement_by_group.qmd
-              - dictionary/tables/school_met_standard.qmd
-              - dictionary/tables/school_met_standard_by_group.qmd
-          - section: "Board tables"
-            contents:
-              - dictionary/tables/board_achievement.qmd
-              - dictionary/tables/board_achievement_by_group.qmd
-              - dictionary/tables/board_met_standard.qmd
-              - dictionary/tables/board_met_standard_by_group.qmd
-          - section: "Province tables"
-            contents:
-              - dictionary/tables/province_achievement.qmd
-              - dictionary/tables/province_achievement_by_group.qmd
-              - dictionary/tables/province_met_standard.qmd
-              - dictionary/tables/province_met_standard_by_group.qmd
           - section: "Lookups"
             contents:
               - dictionary/tables/schools.qmd
@@ -103,7 +108,8 @@ website:
               - dictionary/tables/coverage.qmd
           - section: "Students"
             contents:
-              - dictionary/tables/student_attempts.qmd
+              - dictionary/tables/students.qmd
+              - dictionary/tables/student_other_attempts.qmd
               - dictionary/tables/student_cohort_records.qmd
               - dictionary/tables/student_results.qmd
               - dictionary/tables/student_prior_grade_results.qmd

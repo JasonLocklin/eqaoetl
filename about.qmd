@@ -73,7 +73,7 @@ _site/             the rendered site (not tracked by git)
 
 ```
 <EQAO_DATA>/restricted/
-  <table>.parquet        the tidy tables: results, published_cells, published_numbers, schools, boards, coverage, student_attempts, student_cohort_records, student_results, student_prior_grade_results,
+  <table>.parquet        the tidy tables: results, results_by_group, levels, levels_by_group, participation, assessments, profile, questionnaire, questionnaire_by_group, strands, strands_by_group, cohorts, cohort_results, cohort_transitions, published_cells, published_numbers, schools, boards, coverage, students, student_other_attempts, student_cohort_records, student_results, student_prior_grade_results,
                          student_cohort_results, student_answers, student_missing_reasons, source_files, source_dictionary, label_codes;
                          and dictionary.parquet describing every table, column and macro
   eqao.duckdb            views only: main.<table> over those files, and macros; raw.<file> over raw/

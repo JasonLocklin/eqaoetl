@@ -12,19 +12,20 @@ your own project once `dataset` holds the path of the dataset folder (`<EQAO_DAT
 **Contents**
 
 - [Start here](#start-here): six basic steps
-- [Elementary: Grades 3 and 6](#elementary-grades-3-and-6): examples 1 to 7
-- [Secondary: Grades 9 and 10](#secondary-grades-9-and-10): examples 8 to 15
-- [Students at one school (restricted flow)](#students-at-one-school-restricted-flow): examples 16 to 19
-- [Provincial overview](#provincial-overview): examples 20 to 25
-- [My board versus the province](#my-board-versus-the-province): examples 26 to 29
-- [Comparing schools](#comparing-schools): examples 30 to 34
-- [Trends and subgroups](#trends-and-subgroups): examples 35 to 42
-- [Participation and demographics](#participation-and-demographics): examples 43 to 47
-- [Suppression and data quality](#suppression-and-data-quality): examples 48 to 53
-- [Lineage](#lineage): examples 54 to 56
-- [Student results (restricted flow)](#student-results-restricted-flow): examples 57 to 64
-- [Cohorts, strands and skills, questionnaires](#cohorts-strands-and-skills-questionnaires): examples 65 to 68
-- [The catalog itself](#the-catalog-itself): examples 69 to 72
+- [Report extracts](#report-extracts): examples 1 to 7
+- [Grade 10 (OSSLT)](#grade-10-osslt): examples 8 to 10
+- [Students at one school (restricted flow)](#students-at-one-school-restricted-flow): examples 11 to 14
+- [Provincial overview](#provincial-overview): examples 15 to 20
+- [My board versus the province](#my-board-versus-the-province): examples 21 to 24
+- [Comparing schools](#comparing-schools): examples 25 to 29
+- [Trends and student groups](#trends-and-student-groups): examples 30 to 36
+- [Participation and demographics](#participation-and-demographics): examples 37 to 42
+- [Questionnaires, strands and skills](#questionnaires-strands-and-skills): examples 43 to 49
+- [Cohorts](#cohorts): examples 50 to 53
+- [Suppression and data quality](#suppression-and-data-quality): examples 54 to 59
+- [Lineage](#lineage): examples 60 to 62
+- [Student results (restricted flow)](#student-results-restricted-flow): examples 63 to 78
+- [The catalog itself](#the-catalog-itself): examples 79 to 81
 
 ```{r setup}
 #| message: false
@@ -71,7 +72,7 @@ tbl(con, "dictionary") |>
 
 ## What does a table look like?
 
-`results` is one row per published figure of the year. `glimpse()` lists its columns with their types and first values.
+`results` is the entry point: one row per organisation, year, assessment and subject, for all students. `glimpse()` lists its columns with their types and first values.
 
 ```{r}
 tbl(con, "results") |> head(5) |> collect() |> glimpse()
@@ -87,20 +88,16 @@ tbl(con, "results") |>
   collect()
 ```
 
-## What share of students reached level 3 or 4, for the province?
+## What share of students met the standard, for the province?
 
-Pick the rows with `filter()`, the columns with `select()`. `org_level` says who the row is about (`province`, `board`, `school`), `subgroup == "all"`
-means all students, and `percent` is the share.
+Pick the rows with `filter()`, the columns with `select()`. `org_level` says who the row is about (`province`, `board`, `school`) and `met_standard_percent` is the share
+of the students who fully participated that reached level 3 or 4 (Grade 10: were successful). Grade 10 has a row for each eligibility and administration, so this
+step keeps the Grade 3, 6 and 9 rows.
 
 ```{r}
 tbl(con, "results") |>
-  filter(
-    org_level == "province",
-    subgroup == "all",
-    indicator == "overall_achievement",
-    category == "level_3_or_4"
-  ) |>
-  select(school_year, assessment, subject, percent) |>
+  filter(org_level == "province", assessment != "G10") |>
+  select(school_year, assessment, subject, met_standard_percent) |>
   arrange(assessment, subject, school_year) |>
   collect() |>
   head(10)
@@ -112,16 +109,11 @@ The same rows, one line for each assessment and subject.
 
 ```{r}
 tbl(con, "results") |>
-  filter(
-    org_level == "province",
-    subgroup == "all",
-    indicator == "overall_achievement",
-    category == "level_3_or_4"
-  ) |>
+  filter(org_level == "province", assessment != "G10") |>
   collect() |>
   ggplot(aes(
     school_year,
-    percent,
+    met_standard_percent,
     group = interaction(assessment, subject),
     colour = subject
   )) +
@@ -140,13 +132,22 @@ arrow::read_parquet(file.path(dataset, "coverage.parquet")) |> head(5)
 
 # About the tables and the setup
 
-The `results` table is one row per published cell of the year, with `count` and `percent` side by side and a reason beside every missing number.
-`published_cells` has every row, including the figures EQAO repeats for the two earlier years, and says which file each row was read from.
-Key columns are never `NA`: where one does not apply they hold `"none"`, so write `school_mident != "none"`. A reason is never `NA` either:
-it is `"none"` where the number is present, so `percent_na_reason == "not_reported"` is always true or false. Values are readable labels
-(`category == "level_3_or_4"`), flags are 1 and 0, and ordered values have `*_order` columns. Tables for the common cases
-(`published_numbers`, `schools`, `boards`, `coverage`) sit beside them, and the `dictionary` table describes everything. The student tables (`student_attempts`, `student_results`, `student_prior_grade_results`, `student_cohort_records`, `student_cohort_results`, `student_answers`, `student_missing_reasons`) exist in the restricted flow only
-and join on `attempt_id`.
+Fourteen tables hold the figures EQAO publishes. Each is one kind of figure, and each has the same shape:
+
+- `org_level` (`province`, `board`, `school`) is a column, so the three levels are three values of one filter. A school's row lists its school; a board's row has `school_mident` `"none"`.
+- `results` (met the standard, participation), `levels` (the students at each level), `participation` (the statuses), `assessments`, `profile`, `questionnaire`, `strands`, and the cohort tables
+  `cohorts`, `cohort_results` and `cohort_transitions` are about all students.
+- `results_by_group`, `levels_by_group`, `strands_by_group` and `questionnaire_by_group` are the same figures for a student group (`group_type` and `subgroup`). Groups overlap (a girl can be an
+  English language learner), so groups are rows of these tables only and never of the plain ones. Do not add up the groups of one table.
+- A row carries the figures of the organisations above it as columns: a school's row has `board_` and `province_` columns, a board's row has `province_` columns, a group's row also has `all_students_`.
+  They hold percents and averages only, so most comparisons need no join.
+- Every number has a reason beside it. `percent_na_reason` is `"none"` where the percent is present, and the source's reason (`not_reported`, `below_one_percent`, ...) where it is `NA`.
+  Key columns are never `NA`: where one does not apply they hold `"none"`.
+- Values are readable labels (`outcome == "level_3"`), flags are 1 and 0, and ordered values have `*_order` columns.
+
+`published_cells` has every row EQAO published, including the figures it repeats for the two earlier years, and says which file each row was read from. The tables for the common cases
+(`published_numbers`, `schools`, `boards`, `coverage`) sit beside them, and the `dictionary` table describes everything. The student tables (`students`, `student_results`,
+`student_other_attempts`, `student_prior_grade_results`, `student_cohort_records`, `student_cohort_results`, `student_answers`, `student_missing_reasons`) exist in the restricted flow only.
 
 ## Parquet files or the DuckDB database?
 
@@ -172,25 +173,30 @@ parquet <- \(name) {
   arrow::open_dataset(file.path(dataset, str_c(name, ".parquet")))
 }
 
-results <- tbl(con, "results") # the year's own figures: the table to query
+results <- tbl(con, "results") # one row per organisation, year, assessment and subject: the table to start from
+results_by_group <- tbl(con, "results_by_group") # the same for a student group
+levels <- tbl(con, "levels") # the students at each level (Grade 10: successful or not yet successful)
+levels_by_group <- tbl(con, "levels_by_group")
+participation <- tbl(con, "participation")
+assessments <- tbl(con, "assessments")
+profile <- tbl(con, "profile")
+questionnaire <- tbl(con, "questionnaire")
+questionnaire_by_group <- tbl(con, "questionnaire_by_group")
+strands <- tbl(con, "strands")
+strands_by_group <- tbl(con, "strands_by_group")
+cohorts <- tbl(con, "cohorts")
+cohort_results <- tbl(con, "cohort_results")
+cohort_transitions <- tbl(con, "cohort_transitions")
 published_cells <- tbl(con, "published_cells") # every row, including the prior-year figures EQAO repeats, and where each row was read from
-board_results <- results |> filter(org_level == "board")
-public_results <- tbl(con, "public_results")
+public_results <- tbl(con, "public_results") # the finished public dataset's results, beside the restricted ones
 source_files <- tbl(con, "source_files")
 public_source_files <- tbl(con, "public_source_files")
-student_attempts <- tbl(con, "student_attempts")
-student_results <- tbl(con, "student_results")
+# The student tables (restricted flow only)
+students <- tbl(con, "students") # one row per student record EQAO sent, with columns that say whether it is in a published count
+student_results <- tbl(con, "student_results") # one row per student and subject: the result, with the student's details beside it
+student_other_attempts <- tbl(con, "student_other_attempts") # the attempts that do not count in student_results: the same columns
 student_answers <- tbl(con, "student_answers")
 student_missing_reasons <- tbl(con, "student_missing_reasons")
-# A student's counted attempt with the result of its own grade, one row per subject: the join is on attempt_id alone, and neither table holds
-# a student twice.
-attempt_results <- student_attempts |>
-  filter(is_counted_attempt == 1) |> # a student who wrote the OSSLT twice is one student: the attempt EQAO marks as the one that counts
-  inner_join(
-    student_results |>
-      select(-any_of(c("school_year", "assessment", "product", "release", "eqao_yearly_student_id", "administration", "grade"))),
-    by = "attempt_id"
-  )
 dictionary <- tbl(con, "dictionary")
 
 years <- tbl(con, "coverage") |>
@@ -207,215 +213,161 @@ board <- tbl(con, "boards") |>
   head(1) |>
   collect()
 board_id <- board$board_mident
-
-# The year's own achievement figures, and the share at level 3 or 4 (a rollup category EQAO publishes)
-achievement <- results |>
-  filter(product == "achievement", indicator == "overall_achievement")
-level_3_or_4 <- achievement |> filter(category == "level_3_or_4")
 ```
 
 # Report extracts
 
-The extracts a board report usually needs, once for elementary (Grades 3 and 6) and once for secondary (Grades 9 and 10). "Met the
-standard" is the share of students at level 3 or 4 (Grades 3, 6 and 9) and the share successful on the OSSLT (Grade 10, first-time
-eligible students, both administrations together). Grade 10 has no levels. A percent EQAO withholds is `NA` and shows as a gap or a dash.
+The extracts a board report usually needs, for one stage at a time. The setting below is elementary (Grades 3 and 6); for secondary, change `report_assessments` to
+`c("G9", "G10")` and the school will be a secondary school. "Met the standard" is the share of the students who fully participated that are at level 3 or 4 (Grades 3, 6 and 9) and the
+share successful on the OSSLT (Grade 10). Grade 10 has a row for each eligibility (first-time or previously eligible) and administration; the extracts keep the `overall`
+administration, and the [Grade 10 section](#grade-10-osslt) shows the others. A percent EQAO withholds is `NA` and shows as a gap or a dash.
 
 ```{r report-setup}
 options(knitr.kable.NA = "–")
 
-# One row per organisation, year, assessment, subject and student group that met the standard.
-met_any_group <- results |>
-  filter(product == "achievement") |>
-  filter(
-    (indicator == "overall_achievement" & category == "level_3_or_4") |
-      (assessment == "G10" &
-        indicator == "successful" &
-        eligibility == "first_time_eligible" &
-        administration == "overall")
-  )
-met_standard <- met_any_group |> filter(subgroup == "all")
+report_assessments <- c("G3", "G6") # c("G9", "G10") for secondary
 
-# The levels of Grades 3, 6 and 9, without the rollup that totals them.
-levels_of_achievement <- achievement |>
+# The rows of the report: all students, the stage's assessments, and for Grade 10 the overall administration (the administrations are populations of their own).
+report_results <- results |>
   filter(
-    subgroup == "all",
-    is_rollup == 0,
-    category %in% c("below_level_1", "level_1", "level_2", "level_3", "level_4")
+    assessment %in% report_assessments,
+    administration %in% c("none", "overall")
   )
 
-# After collect(): a readable name for each measure, and the stage it belongs to.
+# After collect(): a readable name for each measure (an assessment and subject, and for Grade 10 the eligibility).
 label_measure <- function(data) {
   data |>
     mutate(
-      stage = if_else(assessment %in% c("G3", "G6"), "Elementary", "Secondary"),
-      measure = if_else(
-        assessment == "G10",
-        "G10 OSSLT",
-        str_c(assessment, " ", subject)
-      )
+      measure = str_squish(str_c(
+        assessment,
+        subject,
+        if_else(eligibility == "none", "", eligibility),
+        sep = " "
+      ))
     )
-}
-
-# One panel per measure: facet_wrap(vars(measure)), except that a plot with no rows is returned as it is (facet_wrap() cannot draw
-# an assessment the dataset does not hold).
-panels <- function(plot, by = vars(measure)) {
-  if (nrow(plot$data) == 0) plot else plot + facet_wrap(by)
-}
-
-# The same with one column of panels per organisation (province, board, school).
-panels_by_organisation <- function(plot) {
-  if (nrow(plot$data) == 0) {
-    plot
-  } else {
-    plot + facet_grid(vars(measure), vars(organisation))
-  }
-}
-
-# The organisations a report compares: the province, the board and one school (the rows of the other schools are dropped).
-compare_orgs <- function(data, school_id) {
-  data |>
-    filter(
-      (org_level != "school" & board_mident %in% c(board_id, "none")) |
-        (org_level == "school" & school_mident == school_id)
-    )
-}
-
-# After collect(): the organisation as a labelled factor, in the order province, board, school.
-label_org <- function(data) {
-  mutate(
-    data,
-    organisation = factor(
-      org_level,
-      c("province", "board", "school"),
-      c("Province", "Board", "School")
-    )
-  )
-}
-
-# After collect(): one row per organisation and measure for those who met the standard and for those who did not. The
-# levels (and, for the OSSLT, successful and not yet successful) of a group add up to 100, so "did not meet" is 100 minus the
-# share who met (the example on level sums checks them).
-met_or_not <- function(data) {
-  data |>
-    mutate(`Met the standard` = percent, `Did not meet` = 100 - percent) |>
-    pivot_longer(
-      c(`Did not meet`, `Met the standard`),
-      names_to = "result",
-      values_to = "share"
-    ) |>
-    mutate(result = fct_relevel(result, "Did not meet", "Met the standard"))
 }
 
 # A regular day school with results in the most years: not an adult, continuing education, alternative or virtual school.
-pick_school <- function(assessments) {
-  met_standard |>
-    filter(
-      org_level == "school",
-      board_mident == board_id,
-      assessment %in% assessments,
-      !is.na(percent)
-    ) |>
-    distinct(school_year, school_mident, school_name) |>
-    collect() |>
-    filter(
-      !str_detect(
-        school_name,
-        regex(
-          "adult|continuing|alternative|virtual|e-learning",
-          ignore_case = TRUE
-        )
-      )
-    ) |>
-    count(school_mident, school_name, name = "years") |>
-    arrange(desc(years), school_name) |>
-    head(1)
-}
-elementary_school <- pick_school(c("G3", "G6"))
-secondary_school <- pick_school(c("G9", "G10"))
-# For your own school, set these two to its Mident number.
-elementary_school_id <- if (nrow(elementary_school)) {
-  elementary_school$school_mident
-} else {
-  "none"
-}
-secondary_school_id <- if (nrow(secondary_school)) {
-  secondary_school$school_mident
-} else {
-  "none"
-}
+report_school <- report_results |>
+  filter(
+    org_level == "school",
+    board_mident == board_id,
+    !is.na(met_standard_percent)
+  ) |>
+  distinct(school_year, school_mident, school_name) |>
+  collect() |>
+  filter(
+    !str_detect(
+      school_name,
+      regex("adult|continuing|alternative|virtual|e-learning", ignore_case = TRUE)
+    )
+  ) |>
+  count(school_mident, school_name, name = "years") |>
+  arrange(desc(years), school_name) |>
+  head(1)
+# For your own school, set this to its Mident number.
+report_school_id <- report_school$school_mident
 ```
-
-# Elementary: Grades 3 and 6
 
 ## 1. What share of students met the standard this year, in the province, the board and one school?
 
-The school is the regular day school with results in the most years (`elementary_school`, chosen in the setup chunk). Each bar is split into the students who met the standard and those who did not.
+The school is the regular day school with results in the most years (`report_school`, chosen in the setup chunk). A school's row carries the board's and the province's figure beside its own
+(`board_met_standard_percent`, `province_met_standard_percent`), so the three come from one row.
 
 ```{r}
-(met_standard |>
-  filter(school_year == latest, assessment %in% c("G3", "G6")) |>
-  compare_orgs(elementary_school_id) |>
-  select(assessment, subject, org_level, percent) |>
+report_results |>
+  filter(
+    school_year == latest,
+    org_level == "school",
+    school_mident == report_school_id
+  ) |>
+  select(
+    assessment,
+    subject,
+    eligibility,
+    school = met_standard_percent,
+    board = board_met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
   collect() |>
   label_measure() |>
-  label_org() |>
-  met_or_not() |>
-  ggplot(aes(organisation, share, fill = result)) +
+  pivot_longer(
+    c(school, board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
+  mutate(organisation = fct_relevel(organisation, "province", "board", "school")) |>
+  ggplot(aes(organisation, percent)) +
   geom_col() +
+  facet_wrap(vars(measure)) +
   labs(
-    title = "Elementary: share of students who met the standard",
+    title = str_c("Share of students who met the standard, ", report_school$school_name),
     x = NULL,
-    y = "Percent of students",
-    fill = NULL
-  )) |>
-  panels()
+    y = "Percent of students"
+  )
 ```
 
 ## 2. How are students spread over the levels, in the province, the board and one school?
 
-Levels exist for Grades 3 and 6. `below_level_1` is EQAO's NE1 (not enough evidence for level 1).
+`levels` has one row per level. Levels exist for Grades 3, 6 and 9 (`outcome_order` is `NA` for the OSSLT, which is reported as successful or not yet successful).
+`below_level_1` is EQAO's NE1 (not enough evidence for level 1).
 
 ```{r}
-(levels_of_achievement |>
-  filter(assessment %in% c("G3", "G6"), school_year == latest) |>
-  compare_orgs(elementary_school_id) |>
-  select(assessment, subject, org_level, category, category_order, percent) |>
+levels |>
+  filter(
+    assessment %in% report_assessments,
+    school_year == latest,
+    org_level == "school",
+    school_mident == report_school_id,
+    !is.na(outcome_order)
+  ) |>
+  select(
+    assessment,
+    subject,
+    eligibility,
+    outcome,
+    outcome_order,
+    school = percent,
+    board = board_percent,
+    province = province_percent
+  ) |>
   collect() |>
   label_measure() |>
-  label_org() |>
-  ggplot(aes(
-    fct_reorder(category, category_order),
-    percent,
-    fill = organisation
-  )) +
+  pivot_longer(
+    c(school, board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
+  drop_na(percent) |> # a percent under 1 is withheld by EQAO and is a gap, not a zero
+  mutate(organisation = fct_relevel(organisation, "school", "board", "province")) |>
+  ggplot(aes(fct_reorder(outcome, outcome_order), percent, fill = organisation)) +
   geom_col(position = "dodge") +
+  facet_wrap(vars(measure)) +
   labs(
-    title = "Elementary: share of students at each level",
+    title = "Share of students at each level",
     x = NULL,
     y = "Percent of students",
     fill = NULL
   ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels()
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
 ## 3. Which schools have what share of students meeting the standard?
 
 ```{r}
-met_standard |>
+report_results |>
   filter(
     school_year == latest,
     org_level == "school",
-    board_mident == board_id,
-    assessment %in% c("G3", "G6")
+    board_mident == board_id
   ) |>
-  select(school_name, assessment, subject, percent) |>
+  select(school_name, assessment, subject, eligibility, met_standard_percent) |>
   collect() |>
   label_measure() |>
   pivot_wider(
     id_cols = school_name,
     names_from = measure,
-    values_from = percent
+    values_from = met_standard_percent
   ) |>
   arrange(school_name) |>
   rename(School = school_name) |>
@@ -424,330 +376,252 @@ met_standard |>
 
 ## 4. How has the share meeting the standard moved over the years, in the board and the province?
 
+A board's row carries the province's figure beside its own.
+
 ```{r}
-(met_standard |>
-  filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    assessment %in% c("G3", "G6")
+report_results |>
+  filter(org_level == "board", board_mident == board_id) |>
+  select(
+    school_year,
+    assessment,
+    subject,
+    eligibility,
+    board = met_standard_percent,
+    province = province_met_standard_percent
   ) |>
-  select(school_year, assessment, subject, org_level, percent) |>
   collect() |>
   label_measure() |>
-  ggplot(aes(school_year, percent, colour = org_level, group = org_level)) +
+  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
   geom_line() +
   geom_point() +
+  facet_wrap(vars(measure)) +
   labs(
-    title = "Elementary: share of students who met the standard",
+    title = "Share of students who met the standard",
     x = NULL,
     y = "Percent of students",
     colour = NULL
   ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels()
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
 ## 5. By how many points did the share meeting the standard change since last year?
 
+Two named years, so a year with no row cannot be mistaken for the previous one.
+
 ```{r}
-met_standard |>
+report_results |>
   filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    school_year %in% c(previous, latest),
-    assessment %in% c("G3", "G6")
+    org_level == "board",
+    board_mident == board_id,
+    school_year %in% c(previous, latest)
   ) |>
-  select(school_year, assessment, subject, org_level, percent) |>
+  select(
+    school_year,
+    assessment,
+    subject,
+    eligibility,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
   collect() |>
   label_measure() |>
-  summarise(
-    `Last year` = first(percent[school_year == previous]),
-    `This year` = first(percent[school_year == latest]),
-    .by = c(measure, org_level)
-  ) |>
-  mutate(Change = `This year` - `Last year`) |>
-  arrange(measure, org_level) |>
-  rename(Measure = measure, Organisation = org_level) |>
+  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  pivot_wider(names_from = school_year, values_from = percent) |>
+  mutate(Change = .data[[latest]] - .data[[previous]]) |>
+  arrange(measure, organisation) |>
+  select(Measure = measure, Organisation = organisation, all_of(c(previous, latest)), Change) |>
   knitr::kable(digits = 1)
 ```
 
-## 6. How have the province, the board and one school moved over the years?
+## 6. How have the school, the board and the province moved over the years?
 
-The school is the regular day school with results in the most years (`elementary_school`, chosen in the setup chunk). Each column is a year, split into the students who met the standard and those who did not.
-
-```{r}
-(met_standard |>
-  filter(assessment %in% c("G3", "G6")) |>
-  compare_orgs(elementary_school_id) |>
-  select(school_year, assessment, subject, org_level, percent) |>
-  collect() |>
-  label_measure() |>
-  label_org() |>
-  met_or_not() |>
-  ggplot(aes(school_year, share, fill = result)) +
-  geom_col() +
-  labs(
-    title = str_c(
-      "Elementary: province, board and ",
-      elementary_school$school_name
-    ),
-    x = NULL,
-    y = "Percent of students",
-    fill = NULL
-  ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels_by_organisation()
-```
-
-## 7. How do student groups compare (gender, English language learners, special education needs, French immersion)?
+The school's rows of every year, each with the board's and the province's figure beside it.
 
 ```{r}
-(met_any_group |>
-  filter(
-    school_year == latest,
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    assessment %in% c("G3", "G6"),
-    subgroup != "all"
+report_results |>
+  filter(org_level == "school", school_mident == report_school_id) |>
+  select(
+    school_year,
+    assessment,
+    subject,
+    eligibility,
+    school = met_standard_percent,
+    board = board_met_standard_percent,
+    province = province_met_standard_percent
   ) |>
-  select(assessment, subject, org_level, subgroup, percent) |>
   collect() |>
   label_measure() |>
-  drop_na(percent) |>
-  ggplot(aes(subgroup, percent, fill = org_level)) +
-  geom_col(position = "dodge") +
-  coord_flip() +
-  labs(
-    title = "Elementary: share who met the standard, by student group",
-    x = NULL,
-    y = "Percent of students in the group",
-    fill = NULL
-  )) |>
-  panels()
-```
-
-# Secondary: Grades 9 and 10
-
-## 8. What share of students met the standard this year, in the province, the board and one school?
-
-The school is the regular day school with results in the most years (`secondary_school`, chosen in the setup chunk). Each bar is split into the students who met the standard and those who did not.
-
-```{r}
-(met_standard |>
-  filter(school_year == latest, assessment %in% c("G9", "G10")) |>
-  compare_orgs(secondary_school_id) |>
-  select(assessment, subject, org_level, percent) |>
-  collect() |>
-  label_measure() |>
-  label_org() |>
-  met_or_not() |>
-  ggplot(aes(organisation, share, fill = result)) +
-  geom_col() +
-  labs(
-    title = "Secondary: share of students who met the standard",
-    x = NULL,
-    y = "Percent of students",
-    fill = NULL
-  )) |>
-  panels()
-```
-
-## 9. How are students spread over the levels, in the province, the board and one school?
-
-Levels exist for Grade 9 mathematics only: the OSSLT is reported as successful or not yet successful, so Grade 10 has no panel here.
-
-```{r}
-(levels_of_achievement |>
-  filter(assessment %in% c("G9", "G10"), school_year == latest) |>
-  compare_orgs(secondary_school_id) |>
-  select(assessment, subject, org_level, category, category_order, percent) |>
-  collect() |>
-  label_measure() |>
-  label_org() |>
-  ggplot(aes(
-    fct_reorder(category, category_order),
-    percent,
-    fill = organisation
-  )) +
-  geom_col(position = "dodge") +
-  labs(
-    title = "Secondary: share of students at each level",
-    x = NULL,
-    y = "Percent of students",
-    fill = NULL
-  ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels()
-```
-
-## 10. Which schools have what share of students meeting the standard?
-
-```{r}
-met_standard |>
-  filter(
-    school_year == latest,
-    org_level == "school",
-    board_mident == board_id,
-    assessment %in% c("G9", "G10")
+  pivot_longer(
+    c(school, board, province),
+    names_to = "organisation",
+    values_to = "percent"
   ) |>
-  select(school_name, assessment, subject, percent) |>
-  collect() |>
-  label_measure() |>
-  pivot_wider(
-    id_cols = school_name,
-    names_from = measure,
-    values_from = percent
-  ) |>
-  arrange(school_name) |>
-  rename(School = school_name) |>
-  knitr::kable(digits = 0)
-```
-
-## 11. How has the share meeting the standard moved over the years, in the board and the province?
-
-```{r}
-(met_standard |>
-  filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    assessment %in% c("G9", "G10")
-  ) |>
-  select(school_year, assessment, subject, org_level, percent) |>
-  collect() |>
-  label_measure() |>
-  ggplot(aes(school_year, percent, colour = org_level, group = org_level)) +
+  mutate(organisation = fct_relevel(organisation, "school", "board", "province")) |>
+  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
   geom_line() +
   geom_point() +
+  facet_wrap(vars(measure)) +
   labs(
-    title = "Secondary: share of students who met the standard",
+    title = str_c("Province, board and ", report_school$school_name),
     x = NULL,
     y = "Percent of students",
     colour = NULL
   ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels()
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-## 12. By how many points did the share meeting the standard change since last year?
+## 7. How do student groups compare (gender, English language learners, special education needs, French immersion)?
+
+Groups are rows of `results_by_group` only: `group_type` says which kind of group, `subgroup` which one. Each row has the group's figure in the board, in the province, and the figure of all students of the board.
+The groups of a stage are those EQAO publishes for it (French immersion for Grades 3 and 6, course type for Grade 10).
 
 ```{r}
-met_standard |>
+results_by_group |>
   filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    school_year %in% c(previous, latest),
-    assessment %in% c("G9", "G10")
-  ) |>
-  select(school_year, assessment, subject, org_level, percent) |>
-  collect() |>
-  label_measure() |>
-  summarise(
-    `Last year` = first(percent[school_year == previous]),
-    `This year` = first(percent[school_year == latest]),
-    .by = c(measure, org_level)
-  ) |>
-  mutate(Change = `This year` - `Last year`) |>
-  arrange(measure, org_level) |>
-  rename(Measure = measure, Organisation = org_level) |>
-  knitr::kable(digits = 1)
-```
-
-## 13. How have the province, the board and one school moved over the years?
-
-The school is the regular day school with results in the most years (`secondary_school`, chosen in the setup chunk). Each column is a year, split into the students who met the standard and those who did not.
-
-```{r}
-(met_standard |>
-  filter(assessment %in% c("G9", "G10")) |>
-  compare_orgs(secondary_school_id) |>
-  select(school_year, assessment, subject, org_level, percent) |>
-  collect() |>
-  label_measure() |>
-  label_org() |>
-  met_or_not() |>
-  ggplot(aes(school_year, share, fill = result)) +
-  geom_col() +
-  labs(
-    title = str_c(
-      "Secondary: province, board and ",
-      secondary_school$school_name
-    ),
-    x = NULL,
-    y = "Percent of students",
-    fill = NULL
-  ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels_by_organisation()
-```
-
-## 14. How do student groups compare (gender, course type, English language learners, special education needs)?
-
-```{r}
-(met_any_group |>
-  filter(
+    assessment %in% report_assessments,
+    administration %in% c("none", "overall"),
     school_year == latest,
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    assessment %in% c("G9", "G10"),
-    subgroup != "all"
+    org_level == "board",
+    board_mident == board_id
   ) |>
-  select(assessment, subject, org_level, subgroup, percent) |>
+  select(
+    assessment,
+    subject,
+    eligibility,
+    subgroup,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
   collect() |>
   label_measure() |>
+  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
   drop_na(percent) |>
-  ggplot(aes(subgroup, percent, fill = org_level)) +
+  ggplot(aes(subgroup, percent, fill = organisation)) +
   geom_col(position = "dodge") +
   coord_flip() +
+  facet_wrap(vars(measure)) +
   labs(
-    title = "Secondary: share who met the standard, by student group",
+    title = "Share who met the standard, by student group",
     x = NULL,
     y = "Percent of students in the group",
     fill = NULL
-  )) |>
-  panels()
+  )
 ```
 
-## 15. How has OSSLT success moved over the years for first-time and previously eligible students?
+# Grade 10 (OSSLT)
+
+The OSSLT has a row for each eligibility (`first_time_eligible`, `previously_eligible`) and administration (`overall`, `fall`, `spring`) in `results`, `levels` and `results_by_group`.
+Overall takes each student's best result, so the three administrations are three populations and not parts of a total: never add them up.
+
+## 8. How did Grade 10 students do on the OSSLT, by eligibility and administration?
+
+`met_standard_percent` is a share of the `fully_participating_count` students, in every year.
 
 ```{r}
-(results |>
+results |>
+  filter(assessment == "G10", org_level == "province", school_year == latest) |>
+  select(
+    eligibility,
+    administration,
+    registered_count,
+    fully_participating_count,
+    met_standard_count,
+    met_standard_percent
+  ) |>
+  arrange(eligibility, administration) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 9. How has OSSLT success moved over the years for first-time and previously eligible students?
+
+```{r}
+results |>
   filter(
     assessment == "G10",
-    product == "achievement",
-    indicator == "successful",
-    subgroup == "all",
-    administration == "overall"
+    administration == "overall",
+    org_level == "board",
+    board_mident == board_id
   ) |>
-  filter(org_level != "school", board_mident %in% c(board_id, "none")) |>
-  select(school_year, eligibility, org_level, percent) |>
-  collect() |>
-  label_org() |>
-  ggplot(aes(
+  select(
     school_year,
-    percent,
-    colour = organisation,
-    group = organisation
-  )) +
+    eligibility,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  collect() |>
+  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
   geom_line() +
   geom_point() +
+  facet_wrap(vars(eligibility)) +
   labs(
     title = "OSSLT: share of students successful",
     x = NULL,
     y = "Percent of students",
     colour = NULL
   ) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))) |>
-  panels(vars(eligibility))
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## 10. Which student groups have the highest OSSLT success among first-time eligible students?
+
+```{r}
+results_by_group |>
+  filter(
+    assessment == "G10",
+    org_level == "province",
+    school_year == latest,
+    eligibility == "first_time_eligible"
+  ) |>
+  select(subgroup, administration, met_standard_percent) |>
+  collect() |>
+  drop_na(met_standard_percent) |>
+  ggplot(aes(
+    fct_reorder(subgroup, met_standard_percent),
+    met_standard_percent,
+    fill = administration
+  )) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  labs(
+    title = "OSSLT success by student group, first-time eligible",
+    x = NULL,
+    y = "Percent successful",
+    fill = "Administration"
+  )
 ```
 
 # Students at one school (restricted flow)
 
 These examples read the student tables, so they need the restricted flow, and they hold personal data. A report that is shared should
 not print names or numbers: the `mutate()` line marked below replaces them. Delete that line only for a private working list.
+`student_results` is one row per student and subject, with the student's details (school, gender, IEP, ...) beside the result, so a list of students needs no join.
 
 ```{r student-setup}
-# One row per attempt and subject, with the student's record and result of the grade the record is for.
-secondary_students <- attempt_results |>
+# A regular secondary day school with results in the most years (the same choice as report_school, for Grades 9 and 10).
+secondary_school <- results |>
+  filter(
+    assessment %in% c("G9", "G10"),
+    org_level == "school",
+    board_mident == board_id,
+    !is.na(met_standard_percent)
+  ) |>
+  distinct(school_year, school_mident, school_name) |>
+  collect() |>
+  filter(
+    !str_detect(
+      school_name,
+      regex("adult|continuing|alternative|virtual|e-learning", ignore_case = TRUE)
+    )
+  ) |>
+  count(school_mident, school_name, name = "years") |>
+  arrange(desc(years), school_name) |>
+  head(1)
+
+# One row per student and subject at that school, for the latest year.
+secondary_students <- student_results |>
   filter(
     school_year == latest,
     school_mident == !!secondary_school$school_mident
@@ -757,7 +631,7 @@ secondary_students <- attempt_results |>
 readable <- function(x) str_to_sentence(str_replace_all(x, "_", " "))
 ```
 
-## 16. Which first-time eligible students at the school were not yet successful on the OSSLT?
+## 11. Which first-time eligible students at the school were not yet successful on the OSSLT?
 
 The outcome is the level-like result; the scale score is the number behind it. Change `osslt_outcome` to list another outcome
 (`successful`, `deferred`, `absent`, ...).
@@ -786,7 +660,7 @@ secondary_students |>
     student_name = str_c(first_name, " ", last_name),
     student_number = student_oen
   ) |>
-  mutate(student_name = "Student Name", student_number = 12345678) |> # keeps personal data out of the report: delete this line for a private list
+  mutate(student_name = "Student Name", student_number = "12345678") |> # keeps personal data out of the report: delete this line for a private list
   transmute(
     `Student name` = student_name,
     `Student number` = student_number,
@@ -797,17 +671,23 @@ secondary_students |>
     Outcome = readable(osslt_outcome),
     `Scale score` = osslt_scale_score
   ) |>
+  head(25) |>
   knitr::kable()
 ```
 
-## 17. Which Grade 9 mathematics students at the school are at which level, and what is their dot score?
+## 12. Which Grade 9 mathematics students at the school are at which level, and what is their dot score?
 
 The level says which of the four bands the student is in; the dot score places the student inside the band (EQAO writes it as a number
-or a range such as 2.1-2.9). Students are listed from the highest level down.
+or a range such as 2.1-2.9). Students are listed from the highest level down. A few Grade 9 students have a second record with the administration `winter`; the Grade 9 examples
+keep the `spring` record, so a student counts once (this matches the registered count of `results`).
 
 ```{r}
 secondary_students |>
-  filter(assessment == "G9", subject == "mathematics") |>
+  filter(
+    assessment == "G9",
+    subject == "mathematics",
+    administration == "spring"
+  ) |>
   select(
     first_name,
     last_name,
@@ -823,7 +703,7 @@ secondary_students |>
     student_name = str_c(first_name, " ", last_name),
     student_number = student_oen
   ) |>
-  mutate(student_name = "Student Name", student_number = 12345678) |> # keeps personal data out of the report: delete this line for a private list
+  mutate(student_name = "Student Name", student_number = "12345678") |> # keeps personal data out of the report: delete this line for a private list
   transmute(
     `Student name` = student_name,
     `Student number` = student_number,
@@ -834,13 +714,18 @@ secondary_students |>
   knitr::kable()
 ```
 
-## 18. How do the Grade 9 dot scores spread within each level at the school?
+## 13. How do the Grade 9 dot scores spread within each level at the school?
 
 A dot score that is a single number is averaged; one written as a range or a code stays out of the numbers (`NA`).
 
 ```{r}
 secondary_students |>
-  filter(assessment == "G9", subject == "mathematics", !is.na(level)) |>
+  filter(
+    assessment == "G9",
+    subject == "mathematics",
+    administration == "spring",
+    !is.na(level)
+  ) |>
   select(level, level_order, dot_score) |>
   collect() |>
   mutate(dot_number = suppressWarnings(as.numeric(dot_score))) |>
@@ -857,9 +742,9 @@ secondary_students |>
   knitr::kable(digits = 2)
 ```
 
-## 19. Among first-time eligible students at the school, how did students with and without an IEP do on the OSSLT?
+## 14. Among first-time eligible students at the school, how did students with and without an IEP do on the OSSLT?
 
-A student-level split: the demographic column comes from `student_attempts`, the outcome from the result.
+A student-level split: the IEP column and the outcome are on the same row of `student_results`, and the OSSLT has one row per student (subject `literacy`).
 
 ```{r}
 secondary_students |>
@@ -872,10 +757,9 @@ secondary_students |>
   knitr::kable()
 ```
 
-
 # Provincial overview
 
-## 20. How many files did each run read, and how many rows did they hold?
+## 15. How many files did each run read, and how many rows did they hold?
 
 ```{r}
 source_files |>
@@ -890,7 +774,7 @@ source_files |>
   knitr::kable()
 ```
 
-## 21. How many cells does the dataset publish for each assessment and year?
+## 16. How many cells does the dataset publish for each assessment and year?
 
 ```{r}
 tbl(con, "coverage") |>
@@ -909,7 +793,7 @@ tbl(con, "coverage") |>
   )
 ```
 
-## 22. What does the Grade 9 achievement file measure?
+## 17. Which student groups does EQAO publish results for in Grade 9?
 
 Two ways to read the same rows: dplyr on the DuckDB database (`tbl(con, ...)`), and arrow on the parquet file (`parquet(...)`). The verbs are the same; arrow has no database to connect to, and does the summarising before `collect()` just as DuckDB does.
 
@@ -918,16 +802,10 @@ Two ways to read the same rows: dplyr on the DuckDB database (`tbl(con, ...)`), 
 ### dplyr on DuckDB
 
 ```{r}
-results |>
-  filter(assessment == "G9", product == "achievement", school_year == latest) |>
-  summarise(
-    subgroups = n_distinct(subgroup),
-    categories = n_distinct(category),
-    cells = n(),
-    .by = indicator
-  ) |>
-  arrange(desc(cells), indicator) |>
-  head(12) |>
+results_by_group |>
+  filter(assessment == "G9", org_level == "province", school_year == latest) |>
+  summarise(groups = n(), .by = group_type) |>
+  arrange(group_type) |>
   collect() |>
   knitr::kable()
 ```
@@ -935,58 +813,55 @@ results |>
 ### arrow on parquet
 
 ```{r}
-parquet("results") |>
-  filter(assessment == "G9", product == "achievement", school_year == latest) |>
-  group_by(indicator) |>
-  summarise(
-    subgroups = n_distinct(subgroup),
-    categories = n_distinct(category),
-    cells = n()
-  ) |>
+parquet("results_by_group") |>
+  filter(assessment == "G9", org_level == "province", school_year == latest) |>
+  group_by(group_type) |>
+  summarise(groups = n()) |>
   collect() |>
-  arrange(desc(cells), indicator) |>
-  head(12) |>
+  arrange(group_type) |>
   knitr::kable()
 ```
 
 :::
 
-## 23. What share of students reached level 3 or 4 in each assessment and subject this year?
+## 18. What share of students met the standard in each assessment and subject this year?
+
+Grade 10 appears once for each eligibility, in the overall administration.
 
 ```{r}
-level_3_or_4 |>
-  filter(org_level == "province", subgroup == "all", school_year == latest) |>
-  select(assessment, subject, percent) |>
+results |>
+  filter(
+    org_level == "province",
+    school_year == latest,
+    administration %in% c("none", "overall")
+  ) |>
+  select(assessment, subject, eligibility, met_standard_percent) |>
   collect() |>
-  drop_na(percent) |>
-  ggplot(aes(str_c(assessment, " ", subject), percent)) +
+  drop_na(met_standard_percent) |>
+  label_measure() |>
+  ggplot(aes(measure, met_standard_percent)) +
   geom_col() +
+  coord_flip() +
   labs(
-    title = "Provincial share at level 3 or 4",
+    title = "Provincial share who met the standard",
     x = NULL,
     y = "Percent of students"
   )
 ```
 
-## 24. How did Grade 9 students spread over the achievement levels this year?
+## 19. How did Grade 9 students spread over the achievement levels this year?
 
-The rollup `level_3_or_4` totals other rows, so it is left out of a distribution.
+The five levels add up to the students with a result, so they make a distribution.
 
 ::: {.panel-tabset}
 
 ### dplyr on DuckDB
 
 ```{r}
-achievement |>
-  filter(
-    assessment == "G9",
-    org_level == "province",
-    subgroup == "all",
-    school_year == latest,
-    is_rollup == 0
-  ) |>
-  arrange(category_order) |>
-  select(level = category, count, percent) |>
+levels |>
+  filter(assessment == "G9", org_level == "province", school_year == latest) |>
+  arrange(outcome_order) |>
+  select(level = outcome, count, percent) |>
   collect() |>
   knitr::kable()
 ```
@@ -994,38 +869,30 @@ achievement |>
 ### arrow on parquet
 
 ```{r}
-parquet("results") |>
-  filter(
-    product == "achievement",
-    indicator == "overall_achievement",
-    assessment == "G9",
-    org_level == "province",
-    subgroup == "all",
-    school_year == latest,
-    is_rollup == 0
-  ) |>
-  select(level = category, category_order, count, percent) |>
+parquet("levels") |>
+  filter(assessment == "G9", org_level == "province", school_year == latest) |>
+  select(level = outcome, outcome_order, count, percent) |>
   collect() |>
-  arrange(category_order) |>
-  select(-category_order) |>
+  arrange(outcome_order) |>
+  select(-outcome_order) |>
   knitr::kable()
 ```
 
 :::
 
-## 25. How has the provincial Grade 9 share at level 3 or 4 moved over the years?
+## 20. How has the provincial Grade 9 share at level 3 or 4 moved over the years?
 
 ::: {.panel-tabset}
 
 ### dplyr on DuckDB
 
 ```{r}
-level_3_or_4 |>
-  filter(assessment == "G9", org_level == "province", subgroup == "all") |>
-  select(school_year, percent) |>
+results |>
+  filter(assessment == "G9", org_level == "province") |>
+  select(school_year, met_standard_percent) |>
   collect() |>
-  drop_na(percent) |>
-  ggplot(aes(school_year, percent)) +
+  drop_na(met_standard_percent) |>
+  ggplot(aes(school_year, met_standard_percent)) +
   geom_col() +
   labs(
     title = "Provincial Grade 9 share at level 3 or 4",
@@ -1039,17 +906,13 @@ level_3_or_4 |>
 ```{r}
 parquet("results") |>
   filter(
-    product == "achievement",
-    indicator == "overall_achievement",
-    category == "level_3_or_4",
     assessment == "G9",
     org_level == "province",
-    subgroup == "all",
-    !is.na(percent)
+    !is.na(met_standard_percent)
   ) |>
-  select(school_year, percent) |>
+  select(school_year, met_standard_percent) |>
   collect() |>
-  ggplot(aes(school_year, percent)) +
+  ggplot(aes(school_year, met_standard_percent)) +
   geom_col() +
   labs(
     title = "Provincial Grade 9 share at level 3 or 4",
@@ -1062,86 +925,85 @@ parquet("results") |>
 
 # My board versus the province
 
+A board's row carries the province's figure beside its own, so none of these needs a join.
+
 ```{r}
-board_and_province <- level_3_or_4 |>
+board_results <- results |>
   filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    subgroup == "all"
+    org_level == "board",
+    board_mident == board_id,
+    administration %in% c("none", "overall")
   )
 ```
 
-## 26. How does my board compare with the province in Grade 9, year by year?
+## 21. How does my board compare with the province in Grade 9, year by year?
 
 ```{r}
-board_and_province |>
+board_results |>
   filter(assessment == "G9") |>
-  select(school_year, org_level, percent) |>
-  collect() |>
-  pivot_wider(names_from = org_level, values_from = percent) |>
-  mutate(gap = board - province) |>
+  transmute(
+    school_year,
+    board = met_standard_percent,
+    province = province_met_standard_percent,
+    gap = board - province
+  ) |>
   arrange(school_year) |>
+  collect() |>
   knitr::kable()
 ```
 
-## 27. In which assessments and subjects is the board above or below the province this year?
+## 22. In which assessments and subjects is the board above or below the province this year?
 
 ```{r}
-board_and_province |>
+board_results |>
   filter(school_year == latest) |>
-  select(assessment, subject, org_level, percent) |>
+  transmute(
+    assessment,
+    subject,
+    eligibility,
+    gap = met_standard_percent - province_met_standard_percent
+  ) |>
   collect() |>
-  pivot_wider(names_from = org_level, values_from = percent) |>
-  mutate(gap = board - province) |>
+  label_measure() |>
   drop_na(gap) |>
-  ggplot(aes(str_c(assessment, " ", subject), gap)) +
+  ggplot(aes(measure, gap)) +
   geom_col() +
+  coord_flip() +
   labs(
-    title = "Board minus province, share at level 3 or 4",
+    title = "Board minus province, share who met the standard",
     x = NULL,
     y = "Percentage points"
   )
 ```
 
-## 28. How do the board's Grade 9 levels compare with the province's?
+## 23. How do the board's Grade 9 levels compare with the province's?
 
 ```{r}
-achievement |>
+levels |>
   filter(
     assessment == "G9",
-    org_level != "school",
-    board_mident %in% c(board_id, "none")
+    org_level == "board",
+    board_mident == board_id,
+    school_year == latest
   ) |>
-  filter(subgroup == "all", school_year == latest, is_rollup == 0) |>
-  select(category, category_order, org_level, percent) |>
+  arrange(outcome_order) |>
+  select(level = outcome, board = percent, province = province_percent) |>
   collect() |>
-  pivot_wider(names_from = org_level, values_from = percent) |>
-  arrange(category_order) |>
-  select(level = category, board, province) |>
   knitr::kable()
 ```
 
-## 29. How has the board's share at level 3 or 4 moved in mathematics, by assessment?
+## 24. How has the board's share meeting the standard moved in mathematics, by assessment?
 
 ```{r}
 board_results |>
-  filter(
-    product == "achievement",
-    indicator == "overall_achievement",
-    category == "level_3_or_4"
-  ) |>
-  filter(
-    board_mident == board_id,
-    subgroup == "all",
-    subject == "mathematics"
-  ) |>
-  select(school_year, assessment, percent) |>
+  filter(subject == "mathematics") |>
+  select(school_year, assessment, met_standard_percent) |>
   collect() |>
-  drop_na(percent) |>
-  ggplot(aes(school_year, percent, fill = assessment)) +
+  drop_na(met_standard_percent) |>
+  ggplot(aes(school_year, met_standard_percent, fill = assessment)) +
   geom_col(position = "dodge") +
   labs(
-    title = "Board share at level 3 or 4 in mathematics",
+    title = "Board share who met the standard in mathematics",
     x = "School year",
     y = "Percent",
     fill = "Assessment"
@@ -1150,141 +1012,123 @@ board_results |>
 
 # Comparing schools
 
+A school's row carries the board's and the province's figure beside its own. Filter on `org_level == "school"` before summarising across schools: the board's own row sits in the same table.
+
 ```{r}
-school_g9 <- level_3_or_4 |>
-  filter(
-    assessment == "G9",
-    org_level == "school",
-    board_mident == board_id,
-    subgroup == "all"
-  )
+school_g9 <- results |>
+  filter(assessment == "G9", org_level == "school", board_mident == board_id)
 ```
 
-## 30. Which schools have the highest share at level 3 or 4 in Grade 9?
+## 25. Which schools have the highest share meeting the standard in Grade 9?
 
 ```{r}
 school_g9 |>
-  filter(school_year == latest, !is.na(percent)) |>
-  arrange(desc(percent), school_mident) |>
+  filter(school_year == latest, !is.na(met_standard_percent)) |>
+  arrange(desc(met_standard_percent), school_mident) |>
   head(15) |>
-  select(school_name, percent) |>
+  select(school_name, met_standard_percent) |>
   collect() |>
-  ggplot(aes(fct_reorder(school_name, percent), percent)) +
+  ggplot(aes(fct_reorder(school_name, met_standard_percent), met_standard_percent)) +
   geom_col() +
   coord_flip() +
   labs(
-    title = "Top 15 schools, Grade 9 share at level 3 or 4",
+    title = "Top 15 schools, Grade 9 share who met the standard",
     x = NULL,
     y = "Percent of students"
   )
 ```
 
-## 31. Which are the ten lowest schools, and how many students were tested there?
+## 26. Which are the ten lowest schools, and how many students were tested there?
 
-Students tested adds the levels but not the rollup that totals them. A school with a withheld level count shows no total, because a sum that skips a withheld count would understate it.
+The students tested are the fully participating students, a column of the same row: no counts need adding up.
 
 ```{r}
-achievement |>
-  filter(assessment == "G9", org_level == "school", board_mident == board_id) |>
-  filter(subgroup == "all", school_year == latest) |>
-  summarise(
-    students_tested = sum(if_else(is_rollup == 0, count, 0L), na.rm = TRUE),
-    levels_withheld = sum(
-      if_else(is_rollup == 0 & is.na(count), 1L, 0L),
-      na.rm = TRUE
-    ),
-    percent_level_3_or_4 = max(
-      if_else(category == "level_3_or_4", percent, NA),
-      na.rm = TRUE
-    ),
-    .by = c(school_mident, school_name)
-  ) |>
-  filter(!is.na(percent_level_3_or_4)) |>
-  arrange(percent_level_3_or_4, school_mident) |>
+school_g9 |>
+  filter(school_year == latest, !is.na(met_standard_percent)) |>
+  arrange(met_standard_percent, school_mident) |>
   head(10) |>
+  select(
+    school_name,
+    students_tested = fully_participating_count,
+    met_standard_percent
+  ) |>
   collect() |>
-  mutate(students_tested = if_else(levels_withheld > 0, NA, students_tested)) |>
-  select(-levels_withheld) |>
   knitr::kable()
 ```
 
-## 32. How are the board's schools spread across the share meeting the standard?
+## 27. How are the board's schools spread across the share meeting the standard?
 
 ```{r}
-(met_standard |>
+results |>
   filter(
     school_year == latest,
     org_level == "school",
     board_mident == board_id,
-    !is.na(percent)
+    assessment != "G10",
+    !is.na(met_standard_percent)
   ) |>
-  mutate(band = floor(percent / 10) * 10) |>
+  mutate(band = floor(met_standard_percent / 10) * 10) |>
   count(assessment, subject, band, name = "schools") |>
   collect() |>
-  label_measure() |>
+  mutate(measure = str_c(assessment, " ", subject)) |>
   ggplot(aes(band, schools)) +
   geom_col() +
+  facet_wrap(vars(measure)) +
   labs(
     title = "Schools by share who met the standard",
     x = "Percent who met the standard (10-point bands)",
     y = "Schools"
-  )) |>
-  panels()
+  )
 ```
 
-## 33. Which schools improved the most since last year?
+## 28. Which schools improved the most since last year?
 
 ```{r}
 school_g9 |>
   filter(school_year %in% c(latest, previous)) |>
-  select(school_mident, school_name, school_year, percent) |>
+  select(school_mident, school_name, school_year, met_standard_percent) |>
   collect() |>
-  pivot_wider(names_from = school_year, values_from = percent) |>
+  pivot_wider(names_from = school_year, values_from = met_standard_percent) |>
   mutate(change = .data[[latest]] - .data[[previous]]) |>
   arrange(desc(change), school_mident) |>
   head(10) |>
   knitr::kable()
 ```
 
-## 34. In each year, what share of the board's schools are at or above the province?
+## 29. In each year, what share of the board's schools are at or above the province?
 
 ```{r}
-province_g9 <- level_3_or_4 |>
-  filter(assessment == "G9", org_level == "province", subgroup == "all") |>
-  select(school_year, province = percent)
-
 school_g9 |>
-  inner_join(province_g9, by = "school_year") |>
-  filter(!is.na(percent), !is.na(province)) |>
+  filter(!is.na(met_standard_percent), !is.na(province_met_standard_percent)) |>
   summarise(
     share_at_or_above = 100 *
-      mean(if_else(percent >= province, 1, 0), na.rm = TRUE),
+      mean(if_else(met_standard_percent >= province_met_standard_percent, 1, 0), na.rm = TRUE),
+    schools = n(),
     .by = school_year
   ) |>
+  arrange(school_year) |>
   collect() |>
   ggplot(aes(school_year, share_at_or_above)) +
   geom_col() +
   labs(
-    title = "Schools at or above the provincial share",
+    title = "Schools at or above the provincial share, Grade 9",
     x = "School year",
     y = "Percent of schools"
   )
 ```
 
-# Trends and subgroups
+# Trends and student groups
 
-## 35. What did the latest file report for this year and the two before it?
+## 30. What did the latest file report for this year and the two before it?
 
-Each file carries its own year and two prior-year columns; `data_year` says which year a figure describes.
+Each file carries its own year and two prior-year columns; `data_year` says which year a figure describes. The prior-year figures are in `published_cells` only.
 
 ```{r}
 published_cells |>
   filter(
     product == "achievement",
     indicator == "overall_achievement",
-    category == "level_3_or_4"
-  ) |>
-  filter(
+    category == "level_3_or_4",
     assessment == "G3",
     org_level == "province",
     subgroup == "all",
@@ -1296,250 +1140,201 @@ published_cells |>
   knitr::kable()
 ```
 
-## 36. How much has each assessment and subject changed in the board since its first year?
+## 31. How much has each assessment and subject changed in the board since its first year?
 
 ```{r}
-board_level_3_or_4 <- board_results |>
-  filter(
-    product == "achievement",
-    indicator == "overall_achievement",
-    category == "level_3_or_4"
-  ) |>
-  filter(board_mident == board_id, subgroup == "all")
-
-board_first_year <- board_level_3_or_4 |>
+board_first_year <- board_results |>
   summarise(first = min(school_year, na.rm = TRUE)) |>
   pull(first)
 
-board_level_3_or_4 |>
+board_results |>
   filter(school_year %in% c(board_first_year, latest)) |>
-  select(assessment, subject, school_year, percent) |>
+  select(assessment, subject, eligibility, school_year, met_standard_percent) |>
   collect() |>
-  pivot_wider(names_from = school_year, values_from = percent) |>
+  label_measure() |>
+  select(-assessment, -subject, -eligibility) |>
+  pivot_wider(names_from = school_year, values_from = met_standard_percent) |>
   mutate(change = .data[[latest]] - .data[[board_first_year]]) |>
   drop_na(change) |>
-  ggplot(aes(str_c(assessment, " ", subject), change)) +
+  ggplot(aes(measure, change)) +
   geom_col() +
+  coord_flip() +
   labs(
-    title = "Change in share at level 3 or 4 since the board's first year",
+    title = "Change in share who met the standard since the board's first year",
     x = NULL,
     y = "Percentage points"
   )
 ```
 
-## 37. How do girls and boys compare in Grade 9 mathematics, in the board and the province?
+## 32. How do girls and boys compare in Grade 9 mathematics, in the board and the province?
+
+The board's rows carry the province's figure for the same group.
 
 ```{r}
-level_3_or_4 |>
+results_by_group |>
   filter(
     assessment == "G9",
-    org_level != "school",
-    board_mident %in% c(board_id, "none")
+    org_level == "board",
+    board_mident == board_id,
+    group_type == "gender",
+    school_year == latest
   ) |>
-  filter(subgroup %in% c("female", "male"), school_year == latest) |>
-  select(org_level, subgroup, percent) |>
+  select(subgroup, board = met_standard_percent, province = province_met_standard_percent) |>
   collect() |>
+  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
   pivot_wider(names_from = subgroup, values_from = percent) |>
   mutate(gap = female - male) |>
   knitr::kable()
 ```
 
-## 38. How do the student groups compare in provincial Grade 9 mathematics?
+## 33. How do the student groups compare in provincial Grade 9 mathematics?
 
 ```{r}
-level_3_or_4 |>
+results_by_group |>
   filter(assessment == "G9", org_level == "province", school_year == latest) |>
-  select(subgroup, percent) |>
+  select(group_type, subgroup, met_standard_percent) |>
   collect() |>
-  drop_na(percent) |>
-  ggplot(aes(fct_reorder(subgroup, percent), percent)) +
+  drop_na(met_standard_percent) |>
+  ggplot(aes(fct_reorder(subgroup, met_standard_percent), met_standard_percent)) +
   geom_col() +
   coord_flip() +
   labs(
-    title = "Grade 9 share at level 3 or 4 by student group",
+    title = "Grade 9 share who met the standard by student group",
     x = NULL,
-    y = "Percent of students"
+    y = "Percent of students in the group"
   )
 ```
 
-## 39. How far is each student group from all students in the board's Grade 3 reading, by year?
+## 34. How far is each student group from all students in the board's Grade 3 reading, by year?
 
-Each group's figure is shown as percentage points above or below the figure for all students.
+Each group's figure is shown as percentage points above or below the figure for all students, which sits on the group's row (`all_students_met_standard_percent`).
 
 ```{r}
-reading_g3 <- level_3_or_4 |>
+results_by_group |>
   filter(
     assessment == "G3",
     subject == "reading",
     org_level == "board",
     board_mident == board_id
-  )
-
-all_students <- reading_g3 |>
-  filter(subgroup == "all") |>
-  select(school_year, all_students = percent)
-
-reading_g3 |>
-  filter(subgroup != "all") |>
-  inner_join(all_students, by = "school_year") |>
-  mutate(gap = percent - all_students) |>
-  select(school_year, subgroup, gap) |>
+  ) |>
+  transmute(
+    school_year,
+    subgroup,
+    gap = met_standard_percent - all_students_met_standard_percent
+  ) |>
   collect() |>
   pivot_wider(names_from = subgroup, values_from = gap) |>
   arrange(school_year) |>
   knitr::kable(digits = 1)
 ```
 
-## 40. How big is each group's gap to all students in Grade 3, by subject?
+## 35. How big is each group's gap to all students in Grade 3, by subject?
 
 ```{r}
-province_g3 <- level_3_or_4 |>
-  filter(assessment == "G3", org_level == "province", school_year == latest)
-
-all_students <- province_g3 |>
-  filter(subgroup == "all") |>
-  select(subject, all_students = percent)
-
-province_g3 |>
-  filter(subgroup != "all") |>
-  inner_join(all_students, by = "subject") |>
-  mutate(gap = percent - all_students) |>
-  select(subject, subgroup, gap) |>
+results_by_group |>
+  filter(assessment == "G3", org_level == "province", school_year == latest) |>
+  transmute(
+    subject,
+    subgroup,
+    gap = met_standard_percent - all_students_met_standard_percent
+  ) |>
   collect() |>
   drop_na(gap) |>
   ggplot(aes(subgroup, gap, fill = subject)) +
   geom_col(position = "dodge") +
   coord_flip() +
   labs(
-    title = "Gap to all students, Grade 3 share at level 3 or 4",
+    title = "Gap to all students, Grade 3 share who met the standard",
     x = NULL,
     y = "Percentage points",
     fill = "Subject"
   )
 ```
 
-## 41. How did Grade 10 students do on the OSSLT, by eligibility and administration?
+## 36. Within a group, how are the Grade 9 students spread over the levels?
 
-Grade 10 results are split by eligibility and administration, so both stay in the grouping.
+`levels_by_group` is the distribution over the levels for each group, with the group's own base. The groups of one `group_type` overlap, so each group is read on its own.
 
 ```{r}
-results |>
+levels_by_group |>
   filter(
-    assessment == "G10",
-    product == "achievement",
-    indicator == "successful"
+    assessment == "G9",
+    org_level == "province",
+    school_year == latest,
+    group_type == "language_learner"
   ) |>
-  filter(org_level == "province", subgroup == "all", school_year == latest) |>
-  select(eligibility, administration, count, percent) |>
-  arrange(eligibility, administration) |>
+  arrange(outcome_order) |>
+  select(
+    subgroup,
+    level = outcome,
+    percent,
+    all_students = all_students_percent
+  ) |>
   collect() |>
   knitr::kable()
-```
-
-## 42. Which student groups have the highest OSSLT success among first-time eligible students?
-
-```{r}
-results |>
-  filter(
-    assessment == "G10",
-    product == "achievement",
-    indicator == "successful"
-  ) |>
-  filter(org_level == "province", school_year == latest) |>
-  filter(eligibility == "first_time_eligible", subgroup != "all") |>
-  select(subgroup, administration, percent) |>
-  collect() |>
-  drop_na(percent) |>
-  ggplot(aes(fct_reorder(subgroup, percent), percent, fill = administration)) +
-  geom_col(position = "dodge") +
-  coord_flip() +
-  labs(
-    title = "OSSLT success by student group, first-time eligible",
-    x = NULL,
-    y = "Percent successful",
-    fill = "Administration"
-  )
 ```
 
 # Participation and demographics
 
-## 43. Who are the Grade 9 students: gender, birthplace and first language?
+## 37. Who are the Grade 9 students: gender, birthplace and first language?
+
+`profile` has one row per characteristic and value, with the base the percent is a share of (`base_count`). A percent under 1 is withheld: `percent_na_reason` says `below_one_percent`.
 
 ```{r}
-results |>
+profile |>
   filter(
     assessment == "G9",
-    product == "achievement",
-    org_level == "province"
+    org_level == "province",
+    school_year == latest,
+    characteristic %in% c("gender", "born_outside_canada", "first_language")
   ) |>
-  filter(indicator %in% c("gender", "born_outside_canada", "first_language")) |>
-  filter(subgroup == "all", school_year == latest) |>
-  select(indicator, category, count, percent) |>
-  arrange(indicator, category) |>
+  select(characteristic, value, count, percent, percent_na_reason, base_count) |>
+  arrange(characteristic, value) |>
   collect() |>
   knitr::kable()
 ```
 
-## 44. How long have Grade 9 students been in Canada?
+## 38. How long have Grade 9 students been in Canada?
 
 ```{r}
-results |>
+time_in_canada <- c("under_1_year", "1_to_under_3_years", "3_or_more_years", "no_data")
+
+profile |>
   filter(
     assessment == "G9",
-    indicator == "time_in_canada",
-    org_level == "province"
+    characteristic == "time_in_canada",
+    org_level == "province",
+    school_year == latest
   ) |>
-  filter(school_year == latest, !is.na(category_order)) |>
-  select(category, category_order, percent) |>
+  select(value, percent) |>
   collect() |>
-  ggplot(aes(fct_reorder(category, category_order), percent)) +
+  ggplot(aes(factor(value, time_in_canada), percent)) +
   geom_col() +
   labs(title = "Time in Canada, Grade 9", x = NULL, y = "Percent of students")
 ```
 
-## 45. How many Grade 3 students were enrolled, fully participated, were exempt or absent?
+## 39. How many Grade 3 students were enrolled, fully participated, were exempt or absent?
+
+`participation` has one row per status; the statuses add up to the registered students (`registered_count`).
 
 ```{r}
-results |>
-  filter(
-    assessment == "G3",
-    product == "achievement",
-    org_level == "province"
-  ) |>
-  filter(school_year == latest) |>
-  filter(
-    indicator %in% c("students", "fully_participating", "exempted", "absent")
-  ) |>
-  filter(subgroup == "all", category == "none", subject != "none") |>
-  select(subject, indicator, count) |>
+participation |>
+  filter(assessment == "G3", org_level == "province", school_year == latest) |>
+  select(subject, status, count, registered_count) |>
   collect() |>
-  pivot_wider(names_from = indicator, values_from = count) |>
+  pivot_wider(names_from = status, values_from = count) |>
   knitr::kable()
 ```
 
-## 46. What share of the board's Grade 3 students fully participated, by subject and year?
+## 40. What share of the board's Grade 3 students fully participated, by subject and year?
 
 ```{r}
-board_results |>
-  filter(
-    assessment == "G3",
-    product == "achievement",
-    board_mident == board_id
-  ) |>
-  filter(subgroup == "all", category == "none", subject != "none") |>
-  summarise(
-    # one count each; a withheld count stays NA, so the share is NA and not 0
-    participation = 100 *
-      max(
-        if_else(indicator == "fully_participating", count, NA),
-        na.rm = TRUE
-      ) /
-      max(if_else(indicator == "students", count, NA), na.rm = TRUE),
-    .by = c(school_year, subject)
-  ) |>
+results |>
+  filter(assessment == "G3", org_level == "board", board_mident == board_id) |>
+  select(school_year, subject, fully_participating_percent) |>
   collect() |>
-  drop_na(participation) |>
-  ggplot(aes(school_year, participation, fill = subject)) +
+  drop_na(fully_participating_percent) |>
+  ggplot(aes(school_year, fully_participating_percent, fill = subject)) +
   geom_col(position = "dodge") +
   labs(
     title = "Fully participating share of Grade 3 students",
@@ -1549,37 +1344,79 @@ board_results |>
   )
 ```
 
-## 47. How many teachers and principals agree with the equity statements?
+## 41. Do schools with fewer fully participating students have lower results?
 
-Agreement adds the categories at positions 4 and 5 of the scale; teachers are reported by grade. A group with a withheld percent is left out, because a sum that skips it would understate the agreement.
+Both figures are on the same row of `results`. Each point is a school.
 
 ```{r}
 results |>
-  filter(assessment %in% c("TQ", "PQ"), org_level == "province") |>
   filter(
+    assessment == "G3",
+    subject == "reading",
     school_year == latest,
-    str_detect(indicator, "^equity_"),
-    is_rollup == 0,
-    category_order >= 4
+    org_level == "school",
+    board_mident == board_id
   ) |>
-  mutate(
-    respondents = if_else(
-      grade == "none",
-      assessment,
-      str_c(assessment, " grade ", grade)
-    )
+  select(school_name, fully_participating_percent, met_standard_percent) |>
+  collect() |>
+  drop_na() |>
+  ggplot(aes(fully_participating_percent, met_standard_percent)) +
+  geom_point() +
+  labs(
+    title = "Grade 3 reading, schools of the board",
+    x = "Percent fully participating",
+    y = "Percent who met the standard"
+  )
+```
+
+## 42. How many students did the board register, and how many were exempt from every subject?
+
+`assessments` is one row per organisation and assessment. Its totals are the students registered for the assessment and are not the sum of the subjects.
+
+```{r}
+assessments |>
+  filter(org_level == "board", board_mident == board_id, school_year == latest) |>
+  select(
+    assessment,
+    eligibility,
+    administration,
+    students_registered_count,
+    exempt_all_subjects_count,
+    fully_participating_any_subject_count,
+    eligible_count
+  ) |>
+  arrange(assessment, eligibility, administration) |>
+  collect() |>
+  knitr::kable()
+```
+
+# Questionnaires, strands and skills
+
+## 43. How many teachers and principals agree with the equity statements?
+
+`questionnaire` has one row per question and response. Agreement adds the responses `somewhat_agree` and `strongly_agree` of one question and group of respondents, which are parts of the same answers.
+A statement with a withheld percent is left out, because a sum that skips it would understate the agreement.
+
+```{r}
+questionnaire |>
+  filter(
+    respondent %in% c("teacher", "principal"),
+    org_level == "province",
+    school_year == latest,
+    str_detect(question, "^equity_"),
+    response %in% c("somewhat_agree", "strongly_agree")
   ) |>
   summarise(
-    agree = if_else(
-      sum(if_else(is.na(percent), 1L, 0L), na.rm = TRUE) > 0,
-      NA,
-      sum(percent, na.rm = TRUE)
-    ),
-    .by = c(respondents, indicator)
+    agree = sum(percent, na.rm = TRUE),
+    parts = sum(if_else(is.na(percent), 0L, 1L)),
+    .by = c(respondent, grade_taught, school_level, question)
   ) |>
+  filter(parts == 2) |>
   collect() |>
-  drop_na(agree) |>
-  ggplot(aes(indicator, agree, fill = respondents)) +
+  mutate(
+    respondents = str_squish(str_c(respondent, if_else(grade_taught == "none", "", grade_taught)))
+  ) |>
+  ggplot(aes(question, agree, fill = respondents)) +
   geom_col(position = "dodge") +
   coord_flip() +
   labs(
@@ -1590,68 +1427,292 @@ results |>
   )
 ```
 
+## 44. How do the board's Grade 9 students answer a statement, compared with the province?
+
+The board's row carries the province's percent beside its own. `respondents_count` is the number of students who answered.
+
+```{r}
+questionnaire |>
+  filter(
+    respondent == "student",
+    assessment == "G9",
+    org_level == "board",
+    board_mident == board_id,
+    school_year == latest,
+    question == "feel_belong_at_school"
+  ) |>
+  select(response, count, board = percent, province = province_percent, respondents_count) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 45. Do girls and boys answer a questionnaire statement differently?
+
+`questionnaire_by_group` has the respondents' gender (female and male) as `group_type = "gender"`. The gender columns are not in every year's files, so the example takes the latest year that has them.
+
+```{r}
+gender_year <- questionnaire_by_group |>
+  filter(assessment == "G9") |>
+  summarise(year = max(school_year, na.rm = TRUE)) |>
+  pull(year)
+
+questionnaire_by_group |>
+  filter(
+    respondent == "student",
+    assessment == "G9",
+    org_level == "province",
+    school_year == gender_year,
+    question == "feel_belong_at_school"
+  ) |>
+  select(subgroup, response, percent) |>
+  collect() |>
+  pivot_wider(names_from = subgroup, values_from = percent) |>
+  knitr::kable()
+```
+
+## 46. What was the average percent correct on each Grade 9 strand in the province?
+
+`strand_kind` separates the content strands from the achievement categories (knowledge, application, thinking).
+
+```{r}
+strands |>
+  filter(
+    assessment == "G9",
+    org_level == "province",
+    school_year == latest,
+    !is.na(avg_pct_correct)
+  ) |>
+  select(strand, strand_kind, avg_pct_correct) |>
+  collect() |>
+  ggplot(aes(fct_reorder(strand, avg_pct_correct), avg_pct_correct, fill = strand_kind)) +
+  geom_col() +
+  coord_flip() +
+  labs(
+    title = "Grade 9 strands, average percent correct",
+    x = "Strand or achievement category",
+    y = "Average percent correct",
+    fill = NULL
+  )
+```
+
+## 47. On which strands is the board above or below the province?
+
+```{r}
+strands |>
+  filter(
+    assessment == "G9",
+    org_level == "board",
+    board_mident == board_id,
+    school_year == latest,
+    !is.na(avg_pct_correct)
+  ) |>
+  transmute(
+    strand,
+    board = avg_pct_correct,
+    province = province_avg_pct_correct,
+    gap = board - province
+  ) |>
+  arrange(strand) |>
+  collect() |>
+  knitr::kable(digits = 1)
+```
+
+## 48. Do the schools strong on a strand also have a high share meeting the standard?
+
+A strand row carries the school's `met_standard_percent` for the same subject, so the two are on one row.
+
+```{r}
+strands |>
+  filter(
+    assessment == "G9",
+    strand == "number",
+    org_level == "school",
+    board_mident == board_id,
+    school_year == latest
+  ) |>
+  select(school_name, avg_pct_correct, met_standard_percent) |>
+  collect() |>
+  drop_na() |>
+  ggplot(aes(avg_pct_correct, met_standard_percent)) +
+  geom_point() +
+  labs(
+    title = "Grade 9 schools of the board: number strand",
+    x = "Average percent correct, number strand",
+    y = "Percent who met the standard"
+  )
+```
+
+## 49. Do boys and girls differ on a strand?
+
+```{r}
+strands_by_group |>
+  filter(
+    assessment == "G9",
+    org_level == "province",
+    school_year == latest,
+    group_type == "gender"
+  ) |>
+  select(strand, subgroup, avg_pct_correct) |>
+  collect() |>
+  pivot_wider(names_from = subgroup, values_from = avg_pct_correct) |>
+  mutate(gap = female - male) |>
+  arrange(strand) |>
+  knitr::kable(digits = 1)
+```
+
+# Cohorts
+
+A cohort follows the same students from one assessment to the next (`G3_G6`, `G6_G9`, `G6_G10`), matched by EQAO. `cohorts` holds the sizes, `cohort_results` the share that met the standard by whether they
+met it before, and `cohort_transitions` the level they were at and the level they reached.
+
+## 50. How many students are in the Grade 9 cohort, and how many fully participated and matched?
+
+```{r}
+cohorts |>
+  filter(
+    cohort == "G6_G9",
+    school_year == latest,
+    org_level != "school",
+    board_mident %in% c(board_id, "none")
+  ) |>
+  select(
+    org_level,
+    cohort_students_count,
+    cohort_fully_participating_count,
+    cohort_matched_count,
+    cohort_matched_percent
+  ) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 51. Of the students at each Grade 6 level, what share reached level 3 or 4 in Grade 9?
+
+`from_count` is the number of students at the Grade 6 level; the counts of the two Grade 9 levels add up to the students who reached 3 or 4. A Grade 6 level with a withheld count shows no share, because a sum
+that skips it would be wrong.
+
+```{r}
+cohort_transitions |>
+  filter(
+    cohort == "G6_G9",
+    school_year == latest,
+    to_outcome %in% c("level_3", "level_4"),
+    (org_level == "province") | (org_level == "board" & board_mident == board_id)
+  ) |>
+  summarise(
+    share_level_3_or_4_in_grade_9 = 100 * sum(count, na.rm = TRUE) / max(from_count, na.rm = TRUE),
+    withheld = sum(if_else(is.na(count), 1L, 0L)),
+    .by = c(org_level, from_outcome)
+  ) |>
+  filter(withheld == 0) |>
+  collect() |>
+  ggplot(aes(from_outcome, share_level_3_or_4_in_grade_9, fill = org_level)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Grade 9 outcome by Grade 6 level",
+    x = "Grade 6 level",
+    y = "Percent at level 3 or 4 in Grade 9",
+    fill = NULL
+  )
+```
+
+## 52. Of the Grade 6 students who met the standard, and of those who did not, what share met it in Grade 9?
+
+`cohort_results` has the answer for the two groups, with the board's and the province's figure beside it.
+
+```{r}
+cohort_results |>
+  filter(
+    cohort == "G6_G9",
+    school_year == latest,
+    org_level == "board",
+    board_mident == board_id
+  ) |>
+  select(
+    prior_standard,
+    from_count,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 53. How did the Grade 6 level of the board's students change by Grade 9?
+
+Each row of `cohort_transitions` is a pair of levels; `percent` is the share of the students at the first level who reached the second, so each row of the table adds up to about 100.
+
+```{r}
+cohort_transitions |>
+  filter(
+    cohort == "G6_G9",
+    school_year == latest,
+    org_level == "board",
+    board_mident == board_id
+  ) |>
+  arrange(from_outcome, to_outcome) |>
+  select(from_outcome, to_outcome, percent) |>
+  collect() |>
+  pivot_wider(names_from = to_outcome, values_from = percent) |>
+  knitr::kable()
+```
+
 # Suppression and data quality
 
-## 48. Why is a percent missing in the public data?
+## 54. Why is a percent missing in the public data?
 
 The reason `none` means the percent is published.
 
 ```{r}
 public_results |>
   filter(school_year == latest) |>
-  count(reason = percent_na_reason) |>
+  count(reason = met_standard_percent_na_reason) |>
   collect() |>
   mutate(share = round(100 * n / sum(n), 1)) |>
   arrange(desc(n)) |>
   knitr::kable()
 ```
 
-## 49. How has the share of unpublished percents changed in the public data?
+## 55. How has the share of unpublished percents changed in the public data?
+
+Every reason is shown, `none` (published) included.
 
 ```{r}
 public_results |>
-  count(school_year, reason = percent_na_reason) |>
+  count(school_year, reason = met_standard_percent_na_reason) |>
   collect() |>
   mutate(share = 100 * n / sum(n), .by = school_year) |>
-  filter(reason != "none") |>
   ggplot(aes(school_year, share, fill = reason)) +
   geom_col() +
   labs(
-    title = "Cells without a published percent",
+    title = "Rows by reason for the met-standard percent",
     x = "School year",
-    y = "Percent of cells",
+    y = "Percent of rows",
     fill = "Reason"
   )
 ```
 
-## 50. Where the public and restricted flows both publish a percent, do they agree?
+## 56. Where the public and restricted flows both publish a percent, do they agree?
 
 ```{r}
-cell <- c(
+row_key <- c(
   "school_year",
   "assessment",
-  "product",
   "org_level",
-  "org_id",
   "board_mident",
   "school_mident",
-  "school_level",
-  "grade",
   "eligibility",
   "administration",
-  "subject",
-  "indicator",
-  "subgroup",
-  "from_category",
-  "category"
+  "language",
+  "subject"
 )
 
 results |>
-  filter(school_year == latest, assessment == "G9", product == "achievement") |>
-  select(all_of(cell), restricted = percent) |>
+  filter(school_year == latest, assessment == "G9") |>
+  select(all_of(row_key), restricted = met_standard_percent) |>
   inner_join(
-    public_results |> select(all_of(cell), public = percent),
-    by = cell
+    public_results |> select(all_of(row_key), public = met_standard_percent),
+    by = row_key
   ) |>
   mutate(
     outcome = case_when(
@@ -1667,14 +1728,14 @@ results |>
   knitr::kable()
 ```
 
-## 51. Which assessments have the largest share of withheld percents in the public data?
+## 57. Which assessments have the largest share of withheld percents in the public data?
 
 ```{r}
 public_results |>
   filter(school_year == latest) |>
   summarise(
     withheld = 100 *
-      mean(if_else(percent_na_reason == "not_reported", 1, 0), na.rm = TRUE),
+      mean(if_else(met_standard_percent_na_reason == "not_reported", 1, 0), na.rm = TRUE),
     .by = assessment
   ) |>
   collect() |>
@@ -1683,13 +1744,13 @@ public_results |>
   labs(
     title = "Percents EQAO withheld (N/R) in the public data",
     x = "Assessment",
-    y = "Percent of cells"
+    y = "Percent of rows"
   )
 ```
 
-## 52. Do last year's figures in this year's files match last year's own files?
+## 58. Do last year's figures in this year's files match last year's own files?
 
-A `last_year` row repeats the earlier year's `current` figure, so the two should agree wherever both exist.
+A `last_year` row repeats the earlier year's `current` figure, so the two should agree wherever both exist. The prior-year figures are in `published_cells` only.
 
 ```{r}
 cell_without_year <- c(
@@ -1710,8 +1771,8 @@ cell_without_year <- c(
   "category"
 )
 
-earlier <- results |>
-  filter(school_year == previous) |>
+earlier <- published_cells |>
+  filter(school_year == previous, reporting_window == "current") |>
   select(all_of(cell_without_year), earlier_percent = percent)
 
 published_cells |>
@@ -1733,23 +1794,19 @@ published_cells |>
   knitr::kable()
 ```
 
-## 53. Do the level percents of a group add up to about 100?
+## 59. Do the level percents of an organisation add up to about 100?
 
-The rollup rows are left out, or every sum would be inflated.
+The levels of one organisation and subject are parts of the same students, so they add up to about 100 (rounding). An organisation with a withheld level is left out. Grade 10 has no levels.
 
 ```{r}
-achievement |>
-  filter(
-    assessment == "G9",
-    school_year == latest,
-    subgroup == "all",
-    is_rollup == 0,
-    !is.na(percent)
-  ) |>
+levels |>
+  filter(assessment == "G9", school_year == latest, !is.na(outcome_order)) |>
   summarise(
     total = sum(percent, na.rm = TRUE),
-    .by = c(org_id, org_level, board_mident, school_mident, subject)
+    withheld = sum(if_else(is.na(percent), 1L, 0L)),
+    .by = c(org_level, board_mident, school_mident, subject)
   ) |>
+  filter(withheld == 0) |>
   mutate(band = floor(total / 10) * 10) |>
   count(band, name = "organisations") |>
   collect() |>
@@ -1764,7 +1821,7 @@ achievement |>
 
 # Lineage
 
-## 54. Which files and columns did the board's Grade 9 numbers come from?
+## 60. Which files and columns did the board's Grade 9 numbers come from?
 
 ```{r}
 published_cells |>
@@ -1782,7 +1839,7 @@ published_cells |>
   knitr::kable()
 ```
 
-## 55. Which source files of the latest year held the most rows?
+## 61. Which source files of the latest year held the most rows?
 
 ```{r}
 source_files |>
@@ -1797,7 +1854,7 @@ source_files |>
   labs(title = "Largest source files", x = NULL, y = "Data rows")
 ```
 
-## 56. What are the columns of `results`, in the words of the dictionary?
+## 62. What are the columns of `results`, in the words of the dictionary?
 
 The `dictionary` table holds one row per column of every table. `type` is one letter, as in readr's `col_types`
 (`c` text, `i` integer, `d` double, `l` logical, `D` date, `T` date-time).
@@ -1841,7 +1898,7 @@ columns <- arrow::read_parquet(file.path(dataset, "dictionary.parquet")) |>
 columns_of_results <- filter(columns, name == "results")
 head(columns_of_results$column_name, 10)
 columns_of_results$column_description[
-  columns_of_results$column_name == "percent"
+  columns_of_results$column_name == "met_standard_percent"
 ]
 ```
 
@@ -1849,12 +1906,21 @@ columns_of_results$column_description[
 
 # Student results (restricted flow)
 
+`students` is one row per student record EQAO sent, also the records EQAO leaves out of every published figure, so `n()` counts records and not always students (see examples 73 and 75).
+`student_results` is one row per student and subject, with the same details beside the result: use it for levels, and filter on `subject` before counting students (a Grade 3 student has a row for
+reading, writing, mathematics and overall). Attempts that do not count are in `student_other_attempts`, with the same columns. Examples 73 to 78 count students the way EQAO does.
+
 ```{r}
-g9_math <- attempt_results |>
-  filter(assessment == "G9", subject == "mathematics", school_year == latest)
+g9_math <- student_results |>
+  filter(
+    assessment == "G9",
+    subject == "mathematics",
+    school_year == latest,
+    administration == "spring" # a few students have a second, winter, record: one record per student
+  )
 ```
 
-## 57. What mathematics levels did Grade 9 students reach this year?
+## 63. What mathematics levels did Grade 9 students reach this year?
 
 ```{r}
 g9_math |>
@@ -1866,7 +1932,7 @@ g9_math |>
   labs(title = "Grade 9 mathematics, student levels", x = NULL, y = "Students")
 ```
 
-## 58. Why do some Grade 9 students have no mathematics level?
+## 64. Why do some Grade 9 students have no mathematics level?
 
 `student_results` keeps the grade's own result; the results carried over from earlier grades are in `student_prior_grade_results`.
 
@@ -1879,15 +1945,14 @@ g9_math |>
   knitr::kable()
 ```
 
-## 59. Do girls and boys differ in the share of students at level 3 or 4?
+## 65. Do girls and boys differ in the share of students at level 3 or 4?
 
 ```{r}
 g9_math |>
   filter(!is.na(level)) |>
   summarise(
     students = n(),
-    share_level_3_or_4 = 100 *
-      mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
+    share_level_3_or_4 = 100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
     .by = gender
   ) |>
   collect() |>
@@ -1901,17 +1966,14 @@ g9_math |>
   )
 ```
 
-## 60. How do students with an IEP and English language learners do?
+## 66. How do students with an IEP and English language learners do?
 
 ```{r}
 g9_math |>
   filter(!is.na(level)) |>
   summarise(
     students = n(),
-    share_level_3_or_4 = round(
-      100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
-      1
-    ),
+    share_level_3_or_4 = round(100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE), 1),
     .by = c(iep, language_learner)
   ) |>
   arrange(iep, language_learner) |>
@@ -1919,7 +1981,45 @@ g9_math |>
   knitr::kable()
 ```
 
-## 61. Which questionnaire statements do Grade 9 students most often agree with?
+## 67. How many students are there at each school, by gender?
+
+`students` has one row per student record, so `n()` is a number of records (a Grade 9 student who wrote twice has two). These are all the records on the school's list, also those EQAO leaves out of its figures; the gender counts EQAO publishes (`profile`) are of the students who fully participated, so they are smaller.
+
+```{r}
+students |>
+  filter(assessment == "G9", school_year == latest, administration == "spring") |>
+  count(school_name, gender) |>
+  collect() |>
+  mutate(gender = replace_na(gender, "not recorded")) |>
+  pivot_wider(names_from = gender, values_from = n, values_fill = 0) |>
+  arrange(school_name) |>
+  knitr::kable()
+```
+
+## 68. How do the same students' Grade 6 and Grade 9 mathematics levels compare?
+
+One student's results across assessments are the rows of `student_results` with the same `student_oen`; one `pivot_wider()` puts them side by side. Grades 3 and 6 share the assessment `G36`, told apart by `grade`.
+
+```{r}
+student_results |>
+  filter(subject == "mathematics", level_order >= 1) |>
+  filter((assessment == "G36" & grade == "6") | assessment == "G9") |>
+  select(student_oen, assessment, school_year, level_order) |>
+  collect() |>
+  pivot_wider(
+    id_cols = student_oen,
+    names_from = assessment,
+    values_from = level_order,
+    values_fn = max
+  ) |>
+  drop_na(G36, G9) |>
+  count(grade_6_level = G36, grade_9_level = G9) |>
+  pivot_wider(names_from = grade_9_level, values_from = n, names_prefix = "g9_level_", values_fill = 0) |>
+  arrange(grade_6_level) |>
+  knitr::kable()
+```
+
+## 69. Which questionnaire statements do Grade 9 students most often agree with?
 
 Agreement is a response of 4 or 5 on the agreement scale, among students who answered.
 
@@ -1945,7 +2045,9 @@ student_answers |>
   )
 ```
 
-## 62. Do students who feel they belong at school reach higher mathematics levels?
+## 70. Do students who feel they belong at school reach higher mathematics levels?
+
+`student_answers` joins `student_results` on `attempt_id`, which cannot fan out: a student has one answer to a question and, after the `subject` filter, one row of results.
 
 ```{r}
 student_answers |>
@@ -1970,7 +2072,7 @@ student_answers |>
   knitr::kable()
 ```
 
-## 63. Which student fields are most often empty because EQAO coded "no value"?
+## 71. Which student fields are most often empty because EQAO coded "no value"?
 
 ```{r}
 student_missing_reasons |>
@@ -1982,7 +2084,7 @@ student_missing_reasons |>
   knitr::kable()
 ```
 
-## 64. How many schools does the board have with results, year by year?
+## 72. How many schools does the board have with results, year by year?
 
 The `boards` and `schools` tables are lookups of the names and ids found in `results`.
 
@@ -2000,119 +2102,216 @@ tbl(con, "boards") |>
   )
 ```
 
-# Cohorts, strands and skills, questionnaires
+## 73. Which student records count toward their school's published figures?
 
-## 65. Of the students at each Grade 6 level, what share reached level 3 or 4 in Grade 9?
-
-Only the single levels count: the rollups (`below_level_3`, `level_3_or_4`) total the same students again. A Grade 6 level with a withheld count is left out, because a share that skips it would be wrong.
-
-```{r}
-results |>
-  filter(
-    assessment == "G9",
-    product == "cohort",
-    indicator == "g6_to_g9_transition"
-  ) |>
-  filter(org_level == "province", school_year == latest, is_rollup == 0) |>
-  summarise(
-    students = sum(count, na.rm = TRUE),
-    withheld = sum(if_else(is.na(count), 1L, 0L), na.rm = TRUE),
-    share_level_3_or_4_in_grade_9 = 100 *
-      sum(
-        if_else(category %in% c("level_3", "level_4"), count, 0L),
-        na.rm = TRUE
-      ) /
-      sum(count, na.rm = TRUE),
-    .by = c(from_category, from_category_order)
-  ) |>
-  collect() |>
-  filter(withheld == 0) |>
-  ggplot(aes(
-    fct_reorder(from_category, from_category_order),
-    share_level_3_or_4_in_grade_9
-  )) +
-  geom_col() +
-  labs(
-    title = "Grade 9 outcome by Grade 6 level",
-    x = "Grade 6 level",
-    y = "Percent at level 3 or 4 in Grade 9"
-  )
-```
-
-## 66. How many students are in the Grade 9 cohort, and how many fully participated and matched?
+A student can write, have a result, and still not count in the school's aggregate reports. EQAO says so for every student record in `include_school`, `include_board` and
+`include_provincial` (`included`, `excluded` or `excluded_not_eligible`, `excluded_not_fully_participating`, or included as a no-data case). The dataset turns them into columns that say whether a row
+is in a published figure, so that nobody has to apply the rule: `counts_in_overall_fully_participating` and `counts_in_overall_registered` on `student_results`. A row is one subject; the Grade 3 and 6
+`overall` row is FALSE, so a count without a subject filter does not count a student four times.
 
 ```{r}
-results |>
-  filter(assessment == "G9", product == "cohort", school_year == latest) |>
-  filter(
-    org_level != "school",
-    board_mident %in% c(board_id, "none"),
-    subgroup == "all"
-  ) |>
-  filter(str_detect(indicator, "^cohort_")) |>
-  select(indicator, org_level, count) |>
+student_results |>
+  filter(school_year == latest, subject != "overall") |>
+  count(assessment, counts_in_overall_fully_participating, counts_in_overall_registered) |>
+  arrange(assessment, desc(counts_in_overall_fully_participating)) |>
   collect() |>
-  pivot_wider(names_from = org_level, values_from = count) |>
   knitr::kable()
 ```
 
-## 67. What was the average percent correct on each Grade 9 strand in the province?
+Counting the TRUE rows by school and subject gives the school's published `fully_participating_count`. The build checks it for every school and stops when fewer than 95% agree. Here the two are put side by
+side for the latest year (Grades 3 and 6 share the assessment `G36` in the student tables, told apart by `grade`; Grade 10 is the first-time eligible students):
 
 ```{r}
-results |>
+rebuilt <- student_results |>
   filter(
-    assessment == "G9",
-    product == "strands_skills",
-    org_level == "province"
+    school_year == latest,
+    counts_in_overall_fully_participating,
+    is.na(eligibility_status) | eligibility_status == "first_time_eligible"
   ) |>
-  filter(subgroup == "all", category == "none", school_year == latest) |>
-  filter(!is.na(avg_pct_correct)) |>
-  select(indicator, avg_pct_correct) |>
-  collect() |>
-  ggplot(aes(fct_reorder(indicator, avg_pct_correct), avg_pct_correct)) +
-  geom_col() +
-  labs(
-    title = "Grade 9 strands, average percent correct",
-    x = "Strand or skill",
-    y = "Average percent correct"
-  )
+  mutate(assessment = if_else(assessment == "G36", paste0("G", grade), assessment)) |>
+  count(assessment, school_mident, subject, name = "counted") |>
+  collect()
+published <- results |>
+  filter(
+    school_year == latest,
+    org_level == "school",
+    eligibility %in% c("none", "first_time_eligible"),
+    administration %in% c("none", "overall"),
+    subject != "overall",
+    !is.na(fully_participating_count)
+  ) |>
+  select(assessment, school_mident, subject, published = fully_participating_count) |>
+  collect()
+published |>
+  left_join(rebuilt, by = c("assessment", "school_mident", "subject")) |>
+  mutate(counted = coalesce(counted, 0L)) |>
+  summarise(school_subjects = n(), same_as_published = sum(counted == published), .by = assessment) |>
+  arrange(assessment) |>
+  knitr::kable()
 ```
 
-## 68. On which strands is the board above or below the province?
+The registered columns are `NA`, with the reason beside them, where the files cannot give the figure: 2021-2022 and 2022-2023 (code 0 holds the non-participants and the students EQAO left out together)
+and Grade 9 of 2023-2024. `filter(counts_in_overall_registered)` therefore drops those years without a message. Count the reasons first, and take the registered count of those years from
+`registered_count` of `results`.
 
 ```{r}
-results |>
-  filter(
-    assessment == "G9",
-    product == "strands_skills",
-    org_level != "school"
-  ) |>
-  filter(
-    board_mident %in% c(board_id, "none"),
-    subgroup == "all",
-    category == "none"
-  ) |>
-  filter(school_year == latest, !is.na(avg_pct_correct)) |>
-  summarise(
-    board = max(
-      if_else(org_level == "board", avg_pct_correct, NA),
-      na.rm = TRUE
-    ),
-    province = max(
-      if_else(org_level == "province", avg_pct_correct, NA),
-      na.rm = TRUE
-    ),
-    .by = indicator
-  ) |>
-  mutate(gap = board - province) |>
-  arrange(indicator) |>
+student_results |>
+  filter(subject != "overall") |>
+  count(school_year, counts_in_overall_registered_na_reason, counts_in_overall_registered) |>
+  arrange(school_year) |>
   collect() |>
-  knitr::kable(digits = 1)
+  knitr::kable()
+```
+
+## 74. What share of registered students fully participated, by student group?
+
+EQAO publishes no participation rate by group. `students` has the two columns it needs, named after the published counts they rebuild: `counts_as_registered_any_subject` (the base of a participation rate)
+and `counts_as_fully_participating_any_subject`. Filter on the registered column first: it also leaves out the years in which it is `NA` (2021-2022, 2022-2023 and Grade 9 of 2023-2024).
+
+```{r}
+students |>
+  filter(assessment == "G9", school_year == latest, counts_as_registered_any_subject) |>
+  summarise(
+    registered = n(),
+    fully_participating = sum(if_else(counts_as_fully_participating_any_subject, 1L, 0L), na.rm = TRUE),
+    .by = gender
+  ) |>
+  mutate(participation_rate = round(100 * fully_participating / registered, 1)) |>
+  arrange(gender) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 75. Which result is a Grade 9 student's own when they wrote twice?
+
+A few Grade 9 students wrote in the winter and again in the spring. EQAO gives no guidance on which sitting is the student's result, and counts both in the school and board figures (so the counts of
+example 73 include both). To analyse the student, take the better one: `best_sitting` is TRUE on one record per student, school year and assessment (the higher level, then the higher dot score, then the later
+sitting) and on every record of a student with one record. This is our rule, not EQAO's.
+
+```{r}
+students |>
+  filter(assessment == "G9") |>
+  summarise(
+    records = n(),
+    second_records = sum(if_else(best_sitting, 0L, 1L), na.rm = TRUE),
+    .by = school_year
+  ) |>
+  arrange(school_year) |>
+  collect() |>
+  knitr::kable()
+```
+
+The levels of the students, one result each:
+
+```{r}
+student_results |>
+  filter(assessment == "G9", subject == "mathematics", best_sitting, !is.na(level)) |>
+  count(school_year, level, level_order) |>
+  collect() |>
+  arrange(school_year, level_order) |>
+  pivot_wider(id_cols = c(level, level_order), names_from = school_year, values_from = n, values_fill = 0) |>
+  knitr::kable()
+```
+
+## 76. How many Grade 10 students fully participated in the fall and in the spring?
+
+A Grade 10 student can write in the fall and again in the spring. The sitting EQAO marks as active is in `student_results` and the other in `student_other_attempts`. EQAO's fall and spring counts are every
+included sitting of the administration, so they come from both tables, through `counts_in_administration_fully_participating` (a repeat sitting is in no overall figure: the overall columns are absent from
+`student_other_attempts`). `student_results` alone matches only some of the schools' figures. `union_all()` stacks the two lazy tables (`bind_rows()` does the same after `collect()`).
+
+```{r}
+sittings <- union_all(
+  student_results |>
+    filter(assessment == "G10") |>
+    select(school_year, eligibility_status, administration, counts_in_administration_fully_participating),
+  student_other_attempts |>
+    filter(assessment == "G10") |>
+    select(school_year, eligibility_status, administration, counts_in_administration_fully_participating)
+)
+mine <- sittings |>
+  filter(counts_in_administration_fully_participating, eligibility_status == "first_time_eligible") |>
+  count(school_year, administration, name = "counted") |>
+  collect()
+published_g10 <- results |>
+  filter(
+    assessment == "G10",
+    org_level == "board",
+    board_mident == board_id,
+    eligibility == "first_time_eligible",
+    administration %in% c("fall", "spring"),
+    subject == "literacy"
+  ) |>
+  select(school_year, administration, published = fully_participating_count) |>
+  collect()
+inner_join(published_g10, mine, by = c("school_year", "administration")) |>
+  mutate(difference = counted - published) |>
+  arrange(school_year, administration) |>
+  knitr::kable()
+```
+
+## 77. How many students answered each questionnaire item, and how many left it unanswered?
+
+EQAO's published questionnaire counts are the answers of the fully participating students of the subject, so join the answers to the rows of `student_results` with
+`counts_in_overall_fully_participating`. `response_na_reason` says why an answer is empty, the same in every year: `response_missing` is EQAO's "response missing" (the student answered other items and left
+this one), `not_a_respondent` a student who answered none.
+
+```{r}
+answers <- student_results |>
+  filter(assessment == "G9", subject == "mathematics", school_year == latest, counts_in_overall_fully_participating) |>
+  select(attempt_id) |>
+  inner_join(
+    student_answers |> filter(question == "feel_belong_at_school", school_year == latest),
+    by = "attempt_id"
+  ) |>
+  count(response, response_na_reason) |>
+  collect()
+answers |>
+  arrange(response_na_reason, response) |>
+  knitr::kable()
+```
+
+EQAO's published counts of the same question for the board (example 44) are the reference. Its row `response_missing` is the "response missing" of the rows above:
+
+```{r}
+questionnaire |>
+  filter(
+    respondent == "student",
+    assessment == "G9",
+    org_level == "board",
+    board_mident == board_id,
+    school_year == latest,
+    question == "feel_belong_at_school"
+  ) |>
+  select(response, published = count) |>
+  collect() |>
+  full_join(
+    answers |>
+      filter(response_na_reason %in% c("none", "response_missing")) |>
+      mutate(response = if_else(response_na_reason == "response_missing", "response_missing", response)) |>
+      select(response, from_students = n),
+    by = "response"
+  ) |>
+  arrange(response) |>
+  knitr::kable()
+```
+
+## 78. How many students have each kind of alternative version, and how do they take the test?
+
+`delivery_mode` says how the student took the test (`online`, `alternative_version` or `paper`, the same coding in every year). A student can have several kinds of alternative version at once, so each kind
+is a column of its own: `braille_version`, `audio_version` and `print_version` (`NA` where a year's files do not say the kind).
+
+```{r}
+students |>
+  filter(school_year == latest, delivery_mode == "alternative_version") |>
+  count(braille_version, audio_version, print_version) |>
+  arrange(desc(n)) |>
+  collect() |>
+  knitr::kable()
 ```
 
 # The catalog itself
 
-## 69. How many published numbers are missing, and why, by kind of number?
+## 79. How many published numbers are missing, and why, by kind of number?
 
 The `published_numbers` table stacks the count, percent and strands-and-skills statistics into one `value` column, with `stat` naming which it is.
 
@@ -2133,7 +2332,7 @@ tbl(con, "published_numbers") |>
   )
 ```
 
-## 70. Which tables and macros does the database hold, and what is a row of `results`?
+## 80. Which tables and macros does the database hold, and what is a row of `results`?
 
 Rows of `dictionary` with no `column_name` describe the table itself.
 
@@ -2150,7 +2349,7 @@ dictionary |>
   pull(description)
 ```
 
-## 71. What share of cells has each kind of missing percent, using the `share()` macro?
+## 81. What share of rows has each kind of missing percent, using the `share()` macro?
 
 `share(condition)` is the share of rows for which the condition is true, from 0 to 1. It is a macro of the catalog, so it is written in SQL.
 
@@ -2160,30 +2359,15 @@ DBI::dbGetQuery(
   "
   select
     school_year,
-    share(percent_na_reason = 'none') as published,
-    share(percent_na_reason = 'not_reported') as not_reported,
-    share(percent_na_reason = 'no_data') as no_data,
-    share(percent_na_reason = 'not_in_source') as not_in_source
+    share(met_standard_percent_na_reason = 'none') as published,
+    share(met_standard_percent_na_reason = 'not_reported') as not_reported,
+    share(met_standard_percent_na_reason = 'no_data') as no_data,
+    share(met_standard_percent_na_reason = 'not_in_source') as not_in_source
   from results
   group by school_year
   order by school_year"
 ) |>
   knitr::kable(digits = 3)
-```
-
-## 72. Which students count toward their school's published figures?
-
-A student can write, have a result, and still not count in the school's aggregate reports. EQAO says so for every student record in three
-columns of `student_results`: `include_school`, `include_board` and `include_provincial` (`included`, `excluded_not_eligible`,
-`excluded_not_fully_participating`, or included as a no-data case). A student can count for the board and not for the school.
-To reproduce a published school figure from the student records, keep the rows whose `include_school` is `included`.
-
-```{r}
-student_results |>
-  count(school_year, assessment, include_school, include_board) |>
-  arrange(school_year, assessment, include_school, include_board) |>
-  collect() |>
-  knitr::kable()
 ```
 
 ```{r}

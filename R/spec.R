@@ -34,27 +34,8 @@ TIDY_KEYS <- c(
   "rollup_categories",
   "no_value_labels",
   "dictionary",
-  "analysis_families"
+  "analysis_tables"
 )
-
-# The organisation levels of the analysis tables: one table of each family per level.
-ANALYSIS_LEVELS <- c("school", "board", "province")
-
-# The dictionary entries of the analysis tables, `<level>_<family>`: tidy.yaml describes each family once, with `{level}` standing for the
-# organisation level (school, board, province).
-analysis_dictionary <- function(families) {
-  fill <- \(text, level) str_replace_all(text, fixed("{level}"), level)
-  expand <- \(level) {
-    imap(families, \(family, name) {
-      list(
-        description = fill(family$description, level),
-        columns = map(family$columns %||% list(), \(text) fill(text, level))
-      )
-    }) |>
-      set_names(\(name) str_c(level, "_", name))
-  }
-  map(ANALYSIS_LEVELS, expand) |> list_flatten()
-}
 
 # Path of one spec file -> the spec as a nested list: the year's own keys plus those of tidy.yaml, which sits in the same
 # folder (`tidy`: another path). Stops when a key is absent, and when a year's spec repeats a
@@ -82,10 +63,8 @@ read_spec <- function(path, tidy = file.path(dirname(path), "tidy.yaml")) {
       )
     }
     spec <- c(spec, shared)
-    spec$dictionary <- c(
-      spec$dictionary,
-      analysis_dictionary(shared$analysis_families)
-    )
+    # the analysis tables are described in tidy.yaml like the other tables
+    spec$dictionary <- c(spec$dictionary, shared$analysis_tables)
   }
   missing <- setdiff(REQUIRED_KEYS, names(spec))
   if (length(missing)) {

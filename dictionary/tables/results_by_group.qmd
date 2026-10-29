@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "results_by_group"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "results_by_group"
+```
+
+{{< include ../_table.qmd >}}

@@ -1,12 +1,12 @@
 ---
 toc-depth: 3
-title: "province_met_standard"
+title: "strands"
 ---
 
 ```{r}
 #| label: table
 #| include: false
-table <- "province_met_standard"
+table <- "strands"
 ```
 
 {{< include ../_table.qmd >}}

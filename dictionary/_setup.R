@@ -184,10 +184,10 @@ show_levels <- function(con, table, dictionary, skip = character()) {
   invisible()
 }
 
-# `results`: what the wide column headers of EQAO's files became. The indicator says what is counted, the category splits it; a filter picks
+# `published_cells`: what the wide column headers of EQAO's files became. The indicator says what is counted, the category splits it; a filter picks
 # an indicator, then one of its categories.
 show_indicators <- function(con) {
-  rows <- dplyr::tbl(con, "results") |>
+  rows <- dplyr::tbl(con, "published_cells") |>
     dplyr::distinct(
       product,
       indicator,

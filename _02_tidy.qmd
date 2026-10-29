@@ -50,7 +50,7 @@ suppressPackageStartupMessages({
 })
 options(dplyr.summarise.inform = FALSE)
 # The spec reader and the descriptions of the tidy tables (R/). The data itself is tidied below, in DuckDB, with dbplyr.
-for (f in c("spec", "files", "tables", "lint", "catalog")) {
+for (f in c("spec", "files", "tables", "lint", "catalog", "analysis", "accounting", "students", "count_check")) {
   source(file.path("R", str_c(f, ".R")))
 }
 specs <- map(
@@ -81,6 +81,7 @@ sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
 sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 run("set file_search_path = ", sql_text(data_dir))
 run("set temp_directory = ", sql_text(file.path(data_dir, "_tmp")))
+run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT", "6GB"))) # DuckDB takes 80% of the memory by default and a large step then starves the machine; it spills to the temp_directory above
 run("set preserve_insertion_order = false") # no step depends on the order of rows; sorting is explicit where it matters
 # every problem found is a row here; the verdict at the end counts the errors, and nothing is written when there is one
 findings <- finding(character(), character(), character(), character())
@@ -871,7 +872,7 @@ add_findings(
 
 The student-level files (restricted flow only). A student record is one row per test attempt, identified by the school year,
 assessment, product, release, student id, administration and grade (`attempt_id`). The records of the `isd` files are
-`student_attempts`, those of the cohort files `student_cohort_records`; `student_results` has one row per attempt, subject and
+`students` (the counted attempt) and `student_other_attempts`, those of the cohort files `student_cohort_records`; `student_results` has one row per counted attempt, subject and
 result grade of the record's own grade (`student_prior_grade_results` the results a later file carries from an earlier grade,
 `student_cohort_results` those of the cohort files); `student_answers` one row per questionnaire item;
 `student_missing_reasons` one row per cell of a record that held a "no value" code, with the reason. The tables are made
@@ -910,13 +911,24 @@ student_rows <- lab |>
   inner_join(source_files, by = "file_name") |>
   mutate(
     own_grade = grade,
-    across(c(eqao_yearly_student_id, administration, grade), ~ coalesce(.x, "none"))
+    across(c(eqao_yearly_student_id, grade), ~ coalesce(.x, "none")),
+    # an assessment some year's file gives an Administration for, in a year whose file has none: the value is not in the source (NA, reported below);
+    # elsewhere `none` means the assessment has a single administration
+    in_file = max(if_else(is.na(administration), 0L, 1L), na.rm = TRUE),
+    .by = file_name
   ) |>
+  mutate(in_assessment = max(in_file, na.rm = TRUE), .by = c(assessment, product)) |>
   mutate(
     attempt_id = sql(
-      "concat_ws('/', school_year, assessment, product, release, eqao_yearly_student_id, administration, grade)"
+      "concat_ws('/', school_year, assessment, product, release, eqao_yearly_student_id, coalesce(administration, 'none'), grade)"
+    ),
+    administration = if_else(
+      is.na(administration),
+      if_else(in_file == 0L & in_assessment == 1L, NA_character_, "none"),
+      administration
     )
   ) |>
+  select(-in_file, -in_assessment) |>
   compute(name = "student_rows", temporary = TRUE)
 
 student_fields <- setdiff(
@@ -989,7 +1001,10 @@ students <- student_rows |>
     source_file = file_name,
     is_provisional = as.integer(is_provisional)
   ) |>
-  select(all_of(canonical_columns(specs, "students"))) |>
+  with_iprc_exceptionality() |>
+  with_iprc_gifted() |>
+  with_delivery_mode() |>
+  select(all_of(setdiff(canonical_columns(specs, "students"), setdiff(names(IPRC_YES_NO), "iprc_gifted")))) |>
   compute(name = "students_t", temporary = TRUE)
 
 student_missing_reasons <- lab |>
@@ -1007,8 +1022,15 @@ student_missing_reasons <- lab |>
   transmute(
     school_year = school_year_a,
     attempt_id,
-    column_name = output_name,
+    column_name = if_else(output_name %in% !!names(IPRC_YES_NO), "iprc_exceptionality", output_name),
     reason = no_value_reason
+  ) |>
+  distinct() |> # -1 repeats in each of the 2021-2022 yes/no IPRC columns that become one
+  union_all(
+    # the file has no Administration column although the assessment's other years do: the cell is empty because the source has none
+    student_rows |>
+      filter(is.na(administration)) |>
+      transmute(school_year, attempt_id, column_name = "administration", reason = "not_in_source")
   ) |>
   compute(name = "student_missing_reasons_t", temporary = TRUE)
 
@@ -1048,6 +1070,7 @@ student_answers <- lab |>
       if_else(is.na(value), "empty", "none")
     )
   ) |>
+  with_respondent_reasons() |>
   compute(name = "student_answers_t", temporary = TRUE)
 tibble(
   table = c("students (every record)", "student_missing_reasons", "student_answers"),
@@ -1346,30 +1369,99 @@ if (has_results) {
     temporary = TRUE
   )
 }
-# The student-level files give seven tables, each of one thing and none repeating another: student_attempts and student_results
-# hold the `isd` files only (the result of the record's own grade), student_prior_grade_results the results a later file carries from an
-# earlier grade, student_cohort_records and student_cohort_results the cohort files (`isd_cohort`: the same students again, with the
-# level of the earlier grade beside the current one), so counting rows never counts a student twice.
+n_rows <- \(x) x |> count() |> pull(n)
+# The student-level files give seven tables, each of one thing and none repeating another. `students` has one row per student and test: the counted attempt of
+# the `isd` files; `student_results` one row per counted attempt and subject, with the attempt's details repeated so that a question about students and results
+# needs no join; `student_other_attempts` the attempts that do not count (a Grade 10 attempt EQAO's active_record does not mark, a second Grade 9 record), with
+# their results; `student_prior_grade_results` the results a later file carries from an earlier grade; `student_cohort_records` and `student_cohort_results` the
+# cohort files (`isd_cohort`: the same students again, with the level of the earlier grade beside the current one), so counting rows of `students` counts a record once per test, as EQAO's school and board figures do (a student with two included records, a Grade 9 winter and spring sitting or a move between schools, is counted twice, and the build reports how many).
 if (has_students) {
   students_all <- tbl(con, "students_t")
   student_results_all <- tbl(con, "student_results_t")
-  student_attempts <- students_all |>
+  # the attempt that counts when a student wrote twice (Grade 10 fall and spring): EQAO's active_record says which. An empty active_record of a Grade 10
+  # attempt does not count (it is reported below), so a second attempt is never added silently. The other assessments follow the rule below.
+  # Grades 3, 6 and 9: a student with two records in a school year (a Grade 9 winter and spring record) counts once, the record whose results EQAO includes in the
+  # school's figures (SchoolInclude: every label that starts with `included`); if none is included, the first by administration. Every included record counts, so a student
+  # included at two schools (moved) is counted twice and reported below.
+  school_included <- student_results_all |>
+    filter(product == "isd", is_prior_grade == 0L) |>
+    group_by(attempt_id) |>
+    summarise(school_included = max(sql("case when include_school like 'included%' then 1 else 0 end"), na.rm = TRUE))
+  attempts_all <- students_all |>
     filter(product == "isd") |>
-    # the attempt that counts when a student wrote twice (Grade 10 fall and spring): EQAO's active_record says which. Every attempt of the other
-    # assessments counts. An empty active_record of a Grade 10 attempt does not count (it is reported below), so a second attempt is never added silently.
+    left_join(school_included, by = "attempt_id") |>
     mutate(
       is_counted_attempt = sql(
-        "case when assessment <> 'G10' then 1 when active_record like 'included%' then 1 else 0 end"
+        "case when assessment = 'G10' then (case when active_record like 'included%' then 1 else 0 end)
+              when student_oen is null or coalesce(school_included, 0) = 1 then 1
+              when row_number() over (partition by school_year, assessment, grade, student_oen order by coalesce(school_included, 0) desc, administration, attempt_id) = 1 then 1
+              else 0 end"
       )
     ) |>
-    compute(name = "student_attempts_t", temporary = TRUE)
+    select(-school_included) |>
+    compute(name = "attempts_t", temporary = TRUE)
+  # The flags a row counts by (R/students.R). The organisation flags of Grades 3 and 6 are on the overall row only: copy them to the student's other rows, then
+  # say for every row whether it is in a published figure. A row count before and after the copy shows that no row was added or lost.
+  rules <- registered_rules_from_specs(specs)
+  own_results_read <- student_results_all |>
+    filter(product == "isd", is_prior_grade == 0L) |>
+    select(-is_prior_grade, -year_written)
+  own_results <- own_results_read |>
+    with_org_flags() |>
+    count_flags(rules) |>
+    compute(name = "own_results_t", temporary = TRUE)
+  rows_before_flags <- n_rows(own_results_read)
+  rows_after_flags <- n_rows(own_results)
+  if (rows_before_flags != rows_after_flags) {
+    add_findings(finding(
+      "error",
+      "org_flags",
+      "student_results",
+      str_c("copying the organisation flags changed the number of result rows from ", rows_before_flags, " to ", rows_after_flags)
+    ))
+  }
+  # a record whose school and board flags differ would count in one figure and not in the other: the counting columns read the school flag
+  flags_differ <- attempt_org_flags(own_results) |>
+    filter(include_school != include_board) |>
+    n_rows()
+  if (flags_differ) {
+    add_findings(finding(
+      "warning",
+      "org_flags",
+      "student_results",
+      str_c(flags_differ, " record(s) have a school flag that differs from the board flag: the counting columns follow the school flag")
+    ))
+  }
+  counted_attempts <- attempts_all |>
+    filter(is_counted_attempt == 1L) |>
+    select(-is_counted_attempt)
+  students <- counted_attempts |>
+    left_join(attempt_org_flags(own_results), by = "attempt_id") |>
+    left_join(student_counts(own_results), by = "attempt_id") |>
+    left_join(best_sitting(counted_attempts, own_results), by = "attempt_id") |>
+    compute(name = "students_counted_t", temporary = TRUE)
+  # the attempt's details repeated on each result row (the columns the result rows do not have already)
+  detail_columns <- setdiff(colnames(students), colnames(own_results))
+  student_own_results <- own_results |>
+    with_overall_counts() |>
+    inner_join(students |> select(attempt_id, all_of(detail_columns)), by = "attempt_id") |>
+    compute(name = "student_results_own_t", temporary = TRUE)
+  # a repeat attempt has the administration columns only, so that a bind_rows() with student_results cannot count it in the overall figure
+  student_other_attempts <- attempts_all |>
+    filter(is_counted_attempt == 0L) |>
+    select(-is_counted_attempt) |>
+    left_join(
+      own_results |> select(attempt_id, all_of(setdiff(colnames(own_results), colnames(attempts_all)))),
+      by = "attempt_id"
+    ) |>
+    mutate(
+      subject = coalesce(subject, "none"),
+      result_grade = coalesce(result_grade, "none")
+    ) |>
+    compute(name = "student_other_attempts_t", temporary = TRUE)
   student_cohort_records <- students_all |>
     filter(product == "isd_cohort") |>
     compute(name = "student_cohort_records_t", temporary = TRUE)
-  student_own_results <- student_results_all |>
-    filter(product == "isd", is_prior_grade == 0L) |>
-    select(-is_prior_grade, -year_written) |>
-    compute(name = "student_results_own_t", temporary = TRUE)
   student_carried_results <- student_results_all |>
     filter(product == "isd", is_prior_grade == 1L) |>
     select(-is_prior_grade) |>
@@ -1386,15 +1478,13 @@ tables <- c(
   ),
   if (has_results) {
     list(
-      published_cells = published_cells,
-      results = published_cells |>
-        filter(reporting_window == "current") |>
-        select(-all_of(RESULTS_EXTRA_COLUMNS))
+      published_cells = published_cells
     )
   },
   if (has_students) {
     list(
-      student_attempts = student_attempts,
+      students = students,
+      student_other_attempts = student_other_attempts,
       student_cohort_records = student_cohort_records,
       student_results = student_own_results,
       student_prior_grade_results = student_carried_results,
@@ -1419,7 +1509,15 @@ stopifnot(
     names(tables) %in% names(TABLE_KEYS)
   )
 )
-n_rows <- \(x) x |> count() |> pull(n)
+# every source column folded into another has its home column (R/accounting.R)
+homeless <- missing_column_homes(map(tables, colnames))
+homeless <- homeless |> filter(table %in% names(tables))
+add_findings(finding(
+  rep("error", nrow(homeless)),
+  rep("lossless", nrow(homeless)),
+  homeless$table,
+  str_c(homeless$source_column, " should be held in ", homeless$home, ", which the table does not have")
+))
 # keys: never NA, unique
 key_check <- function(name) {
   key <- TABLE_KEYS[[name]]
@@ -1451,114 +1549,62 @@ key_check <- function(name) {
   )
 }
 add_findings(map(names(tables), key_check) |> list_rbind())
-# the analysis tables hold the cells they select from published_cells and nothing else, and the outcomes of a group add up to its base
-check_analysis <- function(name) {
-  parts <- analysis_parts(name)
-  expected <- DBI::dbGetQuery(
-    con,
-    str_glue_data(
-      build_names,
-      achievement_expected_sql(parts[["level"]], parts[["family"]])
+# where no outcome of a group is withheld, the outcomes of the levels tables add up to the students they are of (a warning until the real data shows which sums hold)
+check_partition <- function(name) {
+  off <- tables[[name]] |>
+    group_by(across(all_of(setdiff(TABLE_KEYS[[name]], c("outcome", "to_outcome"))))) |>
+    summarise(
+      shown = sum(count, na.rm = TRUE),
+      withheld = sum(if_else(is.na(count), 1L, 0L), na.rm = TRUE),
+      base = max(fully_participating_count, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    filter(withheld == 0L, !is.na(base), shown != base) |>
+    n_rows()
+  if (off) {
+    finding(
+      "warning",
+      "partition",
+      name,
+      str_c(off, " group(s) whose outcomes do not add up to fully_participating_count")
+    )
+  }
+}
+add_findings(map(intersect(c("levels", "levels_by_group"), names(tables)), check_partition) |> list_rbind())
+# every published number is in the home column of an analysis table or in a named exclusion (R/accounting.R): nothing lost, nothing counted twice
+check_accounting <- function() {
+  held <- \(sql_text) DBI::dbGetQuery(con, str_glue_data(build_names, sql_text))
+  total <- held(numbers_matching_sql("true"))
+  homes <- map(ANALYSIS_HOMES, \(h) {
+    published <- held(numbers_matching_sql(h$predicate, names(h$columns)))
+    in_table <- map_int(h$columns, \(column) held(numbers_held_sql(str_c(h$table, "_t"), column, h$where))$n)
+    tibble(id = h$id, table = h$table, stat = names(h$columns), published = unlist(published[names(h$columns)]), held = unname(in_table))
+  }) |>
+    list_rbind()
+  excluded <- map(ANALYSIS_EXCLUSIONS, \(x) pivot_longer(as_tibble(held(numbers_matching_sql(x$predicate))), everything(), names_to = "stat", values_to = "published") |> mutate(id = x$id)) |>
+    list_rbind()
+  unequal <- homes |> filter(published != held)
+  unexplained <- tibble(stat = names(total), published = unlist(total)) |>
+    left_join(summarise(homes, homes = sum(published), .by = stat), by = "stat") |>
+    left_join(summarise(excluded, excluded = sum(published), .by = stat), by = "stat") |>
+    mutate(across(c(homes, excluded), \(x) coalesce(x, 0L)), difference = published - homes - excluded) |>
+    filter(difference != 0L)
+  bind_rows(
+    finding(
+      rep("error", nrow(unequal)),
+      rep("lossless", nrow(unequal)),
+      unequal$table,
+      str_c(unequal$id, ": published_cells has ", unequal$published, " ", unequal$stat, " numbers but the table holds ", unequal$held)
+    ),
+    finding(
+      rep("error", nrow(unexplained)),
+      rep("lossless", nrow(unexplained)),
+      "published_cells",
+      str_c(unexplained$difference, " ", unexplained$stat, " number(s) are in no analysis table and on no named exclusion (or in two homes)")
     )
   )
-  values <- achievement_value_columns(parts[["family"]])
-  held <- tables[[name]] |>
-    summarise(
-      n = n(),
-      count_sum = coalesce(sum(.data[[values[["count"]]]], na.rm = TRUE), 0),
-      percent_sum = coalesce(sum(.data[[values[["percent"]]]], na.rm = TRUE), 0)
-    ) |>
-    collect()
-  # the table holds the cells it selects from published_cells: as many, and the same numbers
-  same <- \(a, b) abs(a - b) <= 1e-9 * max(1, abs(a), abs(b))
-  lossless <- if (
-    held$n != expected$n ||
-      !same(held$count_sum, expected$count_sum) ||
-      !same(held$percent_sum, expected$percent_sum)
-  ) {
-    finding(
-      "error",
-      "analysis_rows",
-      name,
-      str_c(
-        held$n,
-        " rows (counts add up to ",
-        held$count_sum,
-        ") but published_cells has ",
-        expected$n,
-        " cells that become one (counts add up to ",
-        expected$count_sum,
-        ")"
-      )
-    )
-  }
-  # a row's base is picked among the cells that could be it: two equally good ones would be picked by chance
-  ambiguous <- DBI::dbGetQuery(
-    con,
-    str_glue_data(
-      build_names,
-      achievement_ambiguous_sql(parts[["level"]], parts[["family"]])
-    )
-  )$n
-  unsure <- if (ambiguous) {
-    finding(
-      "error",
-      "analysis_base",
-      name,
-      str_c(
-        ambiguous,
-        " row(s) have more than one equally good cell for the students they are of"
-      )
-    )
-  }
-  partition <- if (parts[["family"]] %in% c("achievement", "achievement_by_group")) {
-    # where no outcome of a group is withheld, the outcomes add up to the students they are of
-    off <- tables[[name]] |>
-      group_by(across(all_of(setdiff(TABLE_KEYS[[name]], "outcome")))) |>
-      summarise(
-        shown = sum(count, na.rm = TRUE),
-        withheld = sum(if_else(is.na(count), 1L, 0L), na.rm = TRUE),
-        base = max(fully_participating_count, na.rm = TRUE),
-        .groups = "drop"
-      ) |>
-      filter(withheld == 0L, !is.na(base), shown != base) |>
-      n_rows()
-    if (off) {
-      finding(
-        "warning",
-        "partition",
-        name,
-        str_c(
-          off,
-          " group(s) whose outcomes do not add up to fully_participating_count"
-        )
-      )
-    }
-  }
-  bind_rows(lossless, unsure, partition)
 }
-achievement_tables <- keep(
-  intersect(names(tables), names(ANALYSIS_TABLE_KEYS)),
-  \(name) analysis_parts(name)[["family"]] %in% names(ANALYSIS_FAMILIES)
-)
-add_findings(map(achievement_tables, check_analysis) |> list_rbind())
-if (has_results) {
-  # the Grade 10 tables take the overall administration: a Grade 10 file with no overall row would drop out of them without a word
-  g10_files <- published_cells |>
-    filter(assessment == "G10", product == "achievement", reporting_window == "current") |>
-    summarise(
-      overall = sum(if_else(administration == "overall", 1L, 0L), na.rm = TRUE),
-      .by = source_file
-    ) |>
-    filter(overall == 0L) |>
-    collect()
-  add_findings(finding(
-    rep("error", nrow(g10_files)),
-    rep("g10_overall", nrow(g10_files)),
-    g10_files$source_file,
-    "a Grade 10 achievement file with no row of the overall administration"
-  ))
-}
+if (has_results) add_findings(check_accounting())
 if (has_results) {
   # the tables built from published_cells account for every one of its rows and numbers
   published <- map_int(NUMBER_VALUES, \(v) {
@@ -1708,7 +1754,7 @@ if (has_students) {
   }
   # the two kinds of record together are the rows of the student-level files
   student_records <- union_all(
-    tables$student_attempts |> select(source_file, eqao_yearly_student_id),
+    attempts_all |> select(source_file, eqao_yearly_student_id),
     tables$student_cohort_records |> select(source_file, eqao_yearly_student_id)
   )
   rows_in_students <- student_records |>
@@ -1740,6 +1786,7 @@ if (has_students) {
   # every result row of the student-level files is in one of the three result tables
   results_in <- n_rows(tbl(con, "student_results_t"))
   results_out <- n_rows(tables$student_results) +
+    n_rows(tables$student_other_attempts |> filter(subject != "none")) +
     n_rows(tables$student_prior_grade_results) +
     n_rows(tables$student_cohort_results)
   if (results_in != results_out) {
@@ -1755,13 +1802,13 @@ if (has_students) {
     ))
   }
   # Grade 10: the attempt that counts is the one EQAO's active_record says, once per student
-  g10 <- tables$student_attempts |> filter(assessment == "G10")
+  g10 <- attempts_all |> filter(assessment == "G10")
   g10_unmarked <- g10 |> filter(is.na(active_record)) |> n_rows()
   if (g10_unmarked) {
     add_findings(finding(
       "warning",
       "active_record",
-      "student_attempts",
+      "students",
       str_c(
         g10_unmarked,
         " Grade 10 attempt(s) have no active_record: they are not counted (is_counted_attempt 0)"
@@ -1777,16 +1824,35 @@ if (has_students) {
     add_findings(finding(
       "warning",
       "active_record",
-      "student_attempts",
+      "students",
       str_c(
         g10_twice,
         " Grade 10 student(s) have more than one counted attempt in a school year"
       )
     ))
   }
+  # a second record that EQAO also includes in the school's figures is counted too (EQAO's figures count both): an expected finding, reported by school year
+  twice <- tables$students |>
+    filter(assessment != "G10", !is.na(student_oen)) |>
+    count(school_year, assessment, grade, student_oen) |>
+    filter(n > 1L) |>
+    count(school_year) |>
+    collect()
+  add_findings(finding(
+    rep("note", nrow(twice)),
+    rep("counted_attempt", nrow(twice)),
+    rep("students", nrow(twice)),
+    str_c(
+      twice$n,
+      " Grade 3, 6 or 9 student(s) of ",
+      twice$school_year,
+      " have more than one record that EQAO includes in the school's figures; students holds all of them (EQAO's figures count each), and best_sitting marks one per student"
+    )
+  ))
   # the back-fill only adds
   bad_backfill <- union_all(
     tables$student_results |> select(level_source, level),
+    tables$student_other_attempts |> filter(subject != "none") |> select(level_source, level),
     tables$student_prior_grade_results |> select(level_source, level)
   ) |>
     filter(level_source != "published", is.na(level)) |>
@@ -1799,6 +1865,12 @@ if (has_students) {
       "a row was back-filled from another file but has no level"
     ))
   }
+}
+# the counting columns against EQAO's published counts, school by school (R/count_check.R): the build stops below 95% exact for an enforced figure
+# in an assessment and school year. The public flow has no student tables and skips it.
+if (has_students && has_results) {
+  counted <- count_check(tables)
+  add_findings(counted$findings)
 }
 # every file that has rows reaches the output
 reach <- bind_rows(
@@ -1817,7 +1889,7 @@ reach <- bind_rows(
   },
   if (has_students) {
     union_all(
-      tables$student_attempts |> select(source_file),
+      attempts_all |> select(source_file),
       tables$student_cohort_records |> select(source_file)
     ) |>
       distinct(file = source_file) |>
@@ -1836,6 +1908,19 @@ if (nrow(findings)) {
 } else {
   cat("No finding: every check passed.\n")
 }
+```
+
+```{r count-check-report}
+#| results: asis
+#| eval: !expr has_students && has_results
+cat("\n\n**The counting columns against the published counts.** The share of schools where the student tables give exactly the count EQAO publishes (",
+    "unsuppressed release, where EQAO publishes a number). Enforced: fully participating, overall, every assessment and school year, and Grade 10 fall and spring ",
+    "from 2022-2023; the build stops below ", COUNT_CHECK_MIN_SHARE * 100, "%. Reported: registered (not counted in 2021-2022 and 2022-2023, Grade 9 2023-2024), ",
+    "and Grade 10 fall 2021-2022.\n\n", sep = "")
+print(kable(counted$summary |> mutate(share_exact = round(share_exact, 3), within_1 = round(within_1, 3))))
+cat("\n\n**Every school that differs** (", nrow(counted$differences), "): rebuilt is the count of the student tables, published EQAO's.\n\n", sep = "")
+print(kable(counted$differences |> select(school_year, assessment, eligibility, administration, school_mident, subject, figure, published, rebuilt, difference)))
+cat("\n\n")
 ```
 
 ## 8. Writing the tidy tables, and the database
@@ -1870,14 +1955,7 @@ if (n_errors == 0) {
     list.files(data_dir, "\\.parquet$", full.names = TRUE),
     file.path(data_dir, str_c(c(names(tables), "dictionary"), ".parquet"))
   ))
-  # the student records are described once, as `students` (the table this spec's student files produce, not written itself)
-  dict <- dictionary_for(
-    specs,
-    c(
-      map(tables, colnames),
-      if (has_students) list(students = canonical_columns(specs, "students"))
-    )
-  ) |>
+  dict <- dictionary_for(specs, map(tables, colnames)) |>
     inherit_descriptions(c(names(DERIVED_TABLES), names(WORDING_FROM))) |>
     filter(table %in% names(tables))
   assert_documented(dict)

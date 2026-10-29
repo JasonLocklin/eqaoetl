@@ -57,7 +57,7 @@ example |>
   md_table(c(18, 30, 20, 22, 10))
 cat("\nThe value columns they land in, as the dictionary describes them:\n\n")
 dictionary |>
-  filter(name == "results", column_name %in% example$stat) |>
+  filter(name == "published_cells", column_name %in% example$stat) |>
   transmute(
     column = str_c("`", column_name, "`"),
     description = column_description
