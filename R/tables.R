@@ -1,7 +1,8 @@
-# Tables: what the tidy tables are called and how they are keyed, the tables that describe the spec itself
-# (`source_dictionary`, `label_codes`), and the dictionary of every column that is written into each parquet file.
-# _02_tidy.qmd builds the data tables in DuckDB with dbplyr; the names, keys, column order and descriptions come from here,
-# so that the document and the dictionary cannot disagree.
+# Tables. This file holds what the tidy tables are called and how they are keyed.
+# It also holds the tables that describe the spec itself (`source_dictionary`, `label_codes`),
+# and the dictionary of every column that the build writes into each parquet file.
+# _02_tidy.qmd builds the data tables in DuckDB with dbplyr. The names, keys, column order and descriptions come from here,
+# so the document and the dictionary cannot disagree.
 # Needs expand_columns(), file_id_columns(), output_name() and def_field() from spec.R, student_required() from
 # lint.R, and the tidyverse.
 
@@ -86,8 +87,9 @@ RESULTS_COLUMNS <- c(
   "also_in",
   "source_columns"
 )
-# What `published_cells` has and `results` does not: the rows of the two earlier years, so the columns that say which year a row is
-# (data_year, reporting_window; `results` holds only the year's own rows) and where it was read from.
+# What `published_cells` has and `results` does not: the rows of the two earlier years.
+# So it has the columns that say which year a row is (data_year, reporting_window, since `results` holds only the year's own rows).
+# It also has the columns that say where the build read the row from.
 RESULTS_EXTRA_COLUMNS <- c(
   "data_year",
   "reporting_window",
@@ -213,7 +215,7 @@ category_labels <- function(spec, sets, tokens, where) {
   labels
 }
 
-# The readable value of each source token under the spec's map (`map`: token -> value). No token (NA) gets `default`; a token the
+# The readable value of each source token under the spec's map (`map`: token -> value). No token (NA) gets `default`. A token the
 # map does not list stops the run, so a typo in a spec cannot turn into "current" or "all".
 map_token <- function(tokens, map, default, what, where) {
   mapped <- unname(unlist(map)[tokens])
@@ -231,10 +233,10 @@ map_token <- function(tokens, map, default, what, where) {
   coalesce(mapped, default)
 }
 
-# The output dimensions of expanded `results` columns: source tokens become the readable subject, subgroup and
-# reporting window, and each category token moves to *_code while the category columns hold its label and order.
-# `where` names the file rule in the error of a token with no label. Used for the data (results_columns) and for the
-# `source_dictionary` table, so both say the same.
+# The output dimensions of expanded `results` columns. Source tokens become the readable subject, subgroup and
+# reporting window. Each category token moves to *_code, and the category columns hold its label and order.
+# `where` names the file rule in the error for a token with no label. The data (results_columns) and the
+# `source_dictionary` table both use this function, so both say the same.
 output_coordinates <- function(cols, spec, where) {
   cols |>
     mutate(
@@ -262,7 +264,7 @@ output_coordinates <- function(cols, spec, where) {
       is_rollup = category %in%
         spec$rollup_categories |
         from_category %in% spec$rollup_categories,
-      # the source tokens move to *_code; the category columns then hold the readable labels
+      # the source tokens move to *_code. The category columns then hold the readable labels
       category_code = category,
       from_category_code = from_category,
       category = category_labels(spec, labels, category_code, where),
@@ -270,9 +272,9 @@ output_coordinates <- function(cols, spec, where) {
     )
 }
 
-# The columns of one file rule that the spec maps, as `source_dictionary` rows: the id columns (role id, or dropped
-# for a column the spec deliberately does not keep), then every column the families and student fields produce.
-# `results` columns carry the same dimensions as the data (output_coordinates()); the student tables carry what they have.
+# The columns of one file rule that the spec maps, as `source_dictionary` rows. First come the id columns (role id, or dropped
+# for a column the spec deliberately does not keep). Then come the columns the families and student fields produce.
+# `results` columns carry the same dimensions as the data (output_coordinates()). The student tables carry what they have.
 rule_source_dictionary <- function(spec, rule) {
   id <- rule$id
   if (!id %in% names(spec$columns)) {
@@ -332,8 +334,8 @@ rule_source_dictionary <- function(spec, rule) {
     )
 }
 
-# The `source_dictionary` table of one spec: one row per school year, file rule and source column the spec maps, with
-# what the column becomes in the tidy tables and EQAO's own wording of it (the spec's `source_text`; NA where EQAO
+# The `source_dictionary` table of one spec. It has one row per school year, file rule and source column the spec maps.
+# Each row says what the column becomes in the tidy tables, and gives EQAO's own wording of it (the spec's `source_text`, NA where EQAO
 # gives none). A coordinate that does not apply is `none`.
 source_dictionary_table <- function(spec) {
   map(spec$files, \(rule) rule_source_dictionary(spec, rule)) |>
@@ -444,9 +446,10 @@ WORDING_FROM <- list(
   student_cohort_records = "students"
 )
 
-# The tables made from other tables (DERIVED_TABLES) name the columns they add in the spec; the columns they take from another table
-# have no entry of their own and get the wording of the tables they read (`needs`), then of published_cells, results, students (the columns of the students and
-# student_cohort_records) and student_results, then of the others in alphabetical order.
+# The tables made from other tables (DERIVED_TABLES) name the columns they add in the spec. The columns they take from another table
+# have no entry of their own. They get the wording of the tables they read (`needs`).
+# If that gives none, they get the wording of published_cells, results, students (the columns of the students and student_cohort_records) and student_results, in that order.
+# After those, they get the wording of the other tables in alphabetical order.
 inherit_descriptions <- function(dict, derived) {
   main <- c(
     "published_cells",
@@ -478,7 +481,7 @@ inherit_descriptions <- function(dict, derived) {
     ungroup()
 }
 
-# The columns every analysis table has in the same pattern are worded from the column they copy or explain: `<x>_na_reason` says why <x> is empty;
+# The columns every analysis table has in the same pattern are worded from the column they copy or explain: `<x>_na_reason` says why <x> is empty.
 # `board_<x>`, `province_<x>` and `all_students_<x>` are the figure <x> of the organisation above the row or of everyone.
 NA_REASONS_TEXT <- str_c(
   "not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent (<1%), not_applicable (the measure does not apply to this row) or not_in_source ",

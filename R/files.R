@@ -1,7 +1,7 @@
 # Source files: find every EQAO file in a folder, say what each one is from its name (through the specs), choose
 # the files of one flow, and read each as text. Nothing is tidied here, and a file that cannot be explained is
 # reported, never skipped silently.
-#   public      reads suppressed files only (release digit 1); it never opens an unsuppressed file.
+#   public      reads suppressed files only (release digit 1). It never opens an unsuppressed file.
 #   restricted  reads unsuppressed files only (release digit 0), and reports one that holds a suppression token.
 # It also holds the check that every kind of file read in one school year was read in the others.
 # Needs match_files(), ignored_files() and file_rule() from spec.R, finding() from lint.R, and the tidyverse.
@@ -11,7 +11,7 @@ SUPPRESSION_TOKENS <- c("N/R", "S. R.")
 
 # ---- classification (by name only) -------------------------------------------------------------
 
-# The spring year in a file name (G9_2025_... -> 2025); NA when the name has none.
+# The spring year in a file name (G9_2025_... -> 2025). NA when the name has none.
 spec_year_of <- function(file_name) {
   as.integer(str_match(file_name, "^[A-Za-z0-9]+_(\\d{4})_")[, 2])
 }
@@ -21,8 +21,8 @@ specs_by <- function(specs, key) {
   set_names(specs, map_chr(specs, \(spec) as.character(spec[[key]])))
 }
 
-# `specs`: list of loaded specs. One row per distinct file name with its `action`: "load" (with the id,
-# assessment, product, release and embargo tag of its file rule), "ignored", or "error" (with the `problem`).
+# `specs`: list of loaded specs. The result has one row per distinct file name, with its `action`.
+# The action is "load" (with the id, assessment, product, release and embargo tag of its file rule), "ignored", or "error" (with the `problem`).
 classify_files <- function(file_names, specs) {
   # An empty data folder still gives the classification columns.
   if (!length(file_names)) {
@@ -49,9 +49,8 @@ classify_files <- function(file_names, specs) {
     unnest(result)
 }
 
-# One file name -> one row of classify_files(). `spec`: the spec of the year in the name, NULL when there is
-# none. `specs`: all specs, so that a file with no year in its name (a board's own derived student file) can
-# still be ignored by the ignore rule of any spec.
+# One file name -> one row of classify_files(). `spec` is the spec of the year in the name, or NULL when there is
+# none. `specs` holds all specs. With them, the ignore rule of any spec can still ignore a file with no year in its name (a board's own derived student file).
 classify_one <- function(file_name, spec, specs = list()) {
   not_loaded <- \(action, problem) {
     tibble(
@@ -113,8 +112,8 @@ classify_one <- function(file_name, spec, specs = list()) {
   )
 }
 
-# Which of these file names belong to the other flow (a loadable file whose release digit is not this flow's), found from the name alone,
-# so that a flow never opens, hashes or unzips the other flow's files.
+# Which of these file names belong to the other flow (a loadable file whose release digit is not this flow's). The function finds them from the name alone,
+# so a flow never opens, hashes or unzips the other flow's files.
 other_flow_names <- function(file_names, specs, flow) {
   classified <- classify_files(unique(file_names), specs)
   at <- match(file_names, classified$file_name)
@@ -152,8 +151,8 @@ select_for_flow <- function(classified, flow) {
 # ---- reading -----------------------------------------------------------------------------------
 
 # The bytes of one .csv or .csv.gz file (gzfile() reads both). The only place bytes are read, so tests can watch it.
-# R's gzfile() hands back the part it could read of a truncated gzip file without a word, so for a gzip file the size
-# its trailer records is compared with the bytes read; a damaged file stops with its name.
+# R's gzfile() hands back the part it could read of a truncated gzip file without a word. So for a gzip file, the function compares the size
+# its trailer records with the bytes read. A damaged file stops with its name.
 read_file_bytes <- function(path) {
   con <- gzfile(path, "rb")
   on.exit(close(con))
@@ -213,10 +212,10 @@ decode_text <- function(bytes) {
   list(text = text, encoding = "cp1252")
 }
 
-# CSV text -> a tibble of character columns, exactly as written: no type guessing, no NA conversion, no
-# trimming, and repeated header names kept (the spec resolves them afterwards).
+# CSV text -> a tibble of character columns, exactly as written. There is no type guessing, no NA conversion and no
+# trimming. Repeated header names stay (the spec resolves them afterwards).
 parse_text <- function(text) {
-  # Blank lines after the last row (an export's trailing newlines) are not rows; a blank line anywhere else still is.
+  # Blank lines after the last row (an export's trailing newlines) are not rows. A blank line anywhere else still is.
   text <- str_replace(text, "(\r?\n)+$", "\n")
   read_csv(
     I(text),
@@ -254,9 +253,9 @@ name_release <- function(file_name) {
   str_match(file_name, "(?i)_[BP]([01])[E1]")[, 2]
 }
 
-# FALSE for a file rule that cannot hold a file of release `digit`: its pattern names the one release digit it
+# FALSE for a file rule that cannot hold a file of release `digit`. Its pattern names the one release digit it
 # reads (`(?<suppression>1)`), as the rules do that tell the suppressed variant of a file from the unsuppressed.
-# Such a rule is not expected in the other flow, where its sibling rule reads the file.
+# The other flow does not expect such a rule, because its sibling rule reads the file there.
 rule_reads_release <- function(rule, spec, digit) {
   named <- str_match(file_regex(rule, spec), "\\(\\?<suppression>([01])\\)")[,
     2
@@ -265,7 +264,7 @@ rule_reads_release <- function(rule, spec, digit) {
 }
 
 # 1. A file rule read in one year should be read in every other year whose spec has that rule. A missing file
-# is a warning; a year with no file at all of an assessment is an error. A school year with no file at all
+# is a warning. A year with no file at all of an assessment is an error. A school year with no file at all
 # between two years that were read is a warning too.
 # `read`: only its `files` (file_name, id) is used, so the plan of a run can be checked before any file is read.
 check_files_found <- function(read, specs) {

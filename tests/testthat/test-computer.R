@@ -1,4 +1,4 @@
-# Is this computer ready to render the two documents? A failing test stops the run; a warning is something to look at.
+# Is this computer ready to render the two documents? A failing test stops the run. A warning is something to look at.
 
 test_that("R is recent enough", {
   expect_gte(getRversion(), MIN_R)

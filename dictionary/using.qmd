@@ -8,14 +8,14 @@ title: "Using the dictionary in R"
 source("_setup.R")
 ```
 
-`dictionary.parquet` of a dataset folder holds the dictionary as a table; nothing but arrow (and DuckDB for the last example) reads it. The examples find the
-dataset through the environment variable `EQAO_DATA`, so there is no path to type. Set it once in `~/.Renviron` (`usethis::edit_r_environ()` opens the file):
+The file `dictionary.parquet` in a dataset folder holds the dictionary as a table. Only arrow reads it (and DuckDB, for the last example). The examples find the
+dataset through the environment variable `EQAO_DATA`, so you do not type a path. Set the variable once in `~/.Renviron` (`usethis::edit_r_environ()` opens the file):
 
 ```
 EQAO_DATA=D:/eqao/data_clean
 ```
 
-The folder holds `restricted/` and `public/`, the two datasets the stage documents write.
+The folder holds `restricted/` and `public/`. These are the two datasets the stage documents write.
 
 ## The dictionary as a table
 
@@ -42,9 +42,9 @@ con <- DBI::dbConnect(
 DBI::dbExecute(
   con,
   paste0("SET file_search_path = ", DBI::dbQuoteString(con, dataset))
-) # so the database finds their parquet files
+) # so the database finds the parquet files
 dplyr::tbl(con, "dictionary") |>
   dplyr::filter(name == "results", !is.na(column_name)) |>
   dplyr::collect()
-DBI::dbGetQuery(con, "from columns_of('results')") # the macro: the columns of one table
+DBI::dbGetQuery(con, "from columns_of('results')") # the macro that lists the columns of one table
 ```

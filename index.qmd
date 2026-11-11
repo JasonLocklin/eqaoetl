@@ -5,10 +5,10 @@ format:
     toc-depth: 2
 ---
 
-The dataset is a set of tables stored as parquet files, with a DuckDB database that names them and holds a few macros. This dictionary has one page for each table:
-its columns, and the values a column takes, so you can look up what to filter or group on. For `results` that includes every indicator with its categories.
-The pages work without JavaScript; only the search box of the sidebar needs the site to be served (`quarto preview`). Beside the dictionary: worked [examples](docs/examples.qmd)
-and an [example report](docs/example_report.qmd), the [build](build.qmd) that wrote the dataset, and the [setup](setup.qmd) page for a first run.
+The dataset is a set of tables stored as parquet files. A DuckDB database names the tables and holds a few macros. This dictionary has one page for each table.
+Each page lists the table's columns and the values each column takes, so you can look up what to filter or group on. For `results` the page lists every indicator with its categories.
+The pages work without JavaScript. Only the search box in the sidebar needs the site to be served (`quarto preview`). Besides the dictionary, the site has worked [examples](docs/examples.qmd),
+an [example report](docs/example_report.qmd), the [build](build.qmd) that wrote the dataset, and the [setup](setup.qmd) page for a first run.
 
 ```{r}
 #| label: setup
@@ -18,7 +18,7 @@ source("dictionary/_setup.R")
 
 ## Open the data
 
-The dataset of a flow is the folder `<EQAO_DATA>/restricted` (or `public`). In R:
+The dataset of a flow is the folder `<EQAO_DATA>/restricted` (or `public`). In R, open it like this:
 
 ```r
 library(tidyverse)
@@ -29,11 +29,11 @@ DBI::dbExecute(con, paste0("SET file_search_path = ", DBI::dbQuoteString(con, da
 tbl(con, "results") |> head() |> collect()
 ```
 
-Any other tool reads `<dataset>/<table>.parquet` directly. The [setup page](setup.qmd#reading-the-data-without-the-site) has the same in Python.
+Any other tool reads `<dataset>/<table>.parquet` directly. The [setup page](setup.qmd#reading-the-data-without-the-site) shows the same in Python.
 
 ## The tables {#tables}
 
-Start with [results](dictionary/tables/results.qmd): how many students were registered, how many fully participated and how many met the provincial standard, for every school, board and the province, with the board's and the province's figure beside every row. The pages describe the restricted dataset (the public one when that is all that is built). The public dataset has the same tables except the student tables, and its
+Start with [results](dictionary/tables/results.qmd). It shows how many students were registered, how many fully participated and how many met the provincial standard, for every school, board and the province. The board's and the province's figure sit beside every row. The pages describe the restricted dataset, or the public one when that is the only one built. The public dataset has the same tables except the student tables, and its
 rows are the suppressed ones.
 
 ```{r}
@@ -103,13 +103,13 @@ if (is.na(flow)) {
 
 ## How to read a table {#conventions}
 
-Values are readable labels with the source token beside them in `<column>_code`. Key columns are never empty (`none` where one does not
-apply). A missing value is NA with a reason in `<column>_na_reason`, never empty (`none` when the value is present). Yes/no columns are 1/0;
-ordered values have `<column>_order`. The reasons a value is missing are `not_reported` (EQAO withheld it), `no_data`, `below_one_percent`, `not_applicable` and `not_in_source` (EQAO publishes no such number for the cell).
+Values are readable labels, with the source token beside them in `<column>_code`. Key columns are never empty. They hold `none` where a key does not
+apply. A missing value is NA with a reason in `<column>_na_reason`. That column is never empty either, and holds `none` when the value is present. Yes/no columns are 1/0.
+Ordered values have a `<column>_order` column. The reasons a value is missing are `not_reported` (EQAO withheld it), `no_data`, `below_one_percent`, `not_applicable` and `not_in_source` (EQAO publishes no such number for the cell).
 
 ## Column types {#column-types}
 
-The type of a column is one letter, the one `readr` uses in `col_types`:
+The type of a column is one letter, the same one `readr` uses in `col_types`:
 
 | Letter | Type | In R |
 |:--|:--|:--|

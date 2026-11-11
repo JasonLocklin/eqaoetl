@@ -9,7 +9,7 @@ source("_setup.R")
 flow <- reference_flow()
 ```
 
-The macros of the database `eqao.duckdb`. They work in any DuckDB tool, and only the database has them.
+These are the macros of the database `eqao.duckdb`. They work in any DuckDB tool. Only the database has them.
 
 ```{r}
 #| label: macros

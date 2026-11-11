@@ -1,10 +1,10 @@
 ```{r configuration}
 #| echo: true
-# `flow`: "restricted" reads the unsuppressed files and the student-level files; "public" reads the suppressed files only
+# `flow`: "restricted" reads the unsuppressed files and the student-level files. "public" reads the suppressed files only
 #   and never opens an unsuppressed one.
 # `csvs`: the folder of EQAO files as received: CSV, gzipped CSV, ZIPs of them, in any sub-folders (data_raw/).
 # The dataset folder this document writes is `<EQAO_DATA>/<flow>`: `raw/` (one parquet file per CSV) and `eqao.duckdb` (views over it).
-#   EQAO_DATA is an environment variable (Sys.getenv); when it is not set, the folder is data_clean/ beside this document. One folder
+#   EQAO_DATA is an environment variable (Sys.getenv). When it is not set, the folder is data_clean/ beside this document. One folder
 #   per flow, so that the public one can be shared by itself.
 # `spec`: the folder of hand-written spec YAML, one file per school year (spec/).
 # Relative paths are relative to this document's folder.
@@ -58,7 +58,7 @@ stopifnot(
   dir.exists(csv_dir)
 )
 raw_dir <- file.path(data_dir, "raw")
-# raw/ holds nothing but what this document writes, so it is rebuilt from scratch; anything else in it stops the run
+# raw/ holds nothing but what this document writes, so it is rebuilt from scratch. Anything else in it stops the run
 leftovers <- list.files(raw_dir, all.files = TRUE, no.. = TRUE)
 leftovers <- leftovers[
   !str_detect(leftovers, "\\.parquet$") & leftovers != "_status.txt"
@@ -75,18 +75,17 @@ if (length(leftovers)) {
 }
 unlink(raw_dir, recursive = TRUE)
 dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
-# Every problem found is a row here; the verdict at the end counts the errors.
+# Every problem found is a row here. The verdict at the end counts the errors.
 findings <- finding(character(), character(), character(), character())
 add_findings <- function(new) findings <<- bind_rows(findings, new)
 sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
 sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 ```
 
-This document turns every EQAO CSV into a parquet file of the same name and the same cells, and describes what it found.
+This document turns every EQAO CSV into a parquet file with the same name and the same cells. It also reports what it found.
 It does nothing else: no cell is renamed, recoded or dropped (stage 2, the tidy document of the same flow, does that). Every cell is
-text exactly as written, an empty cell stays empty, and the columns keep their order. The one change is forced by the
-format: a column name that a file repeats (compared without regard to case) gets `_1`, `_2`, ... appended, because
-a parquet table cannot hold two columns of one name; `_columns` below keeps the header as written.
+text exactly as written, an empty cell stays empty, and the columns keep their order. The format forces one change. A parquet table cannot hold two columns of one name, so a column name that a file repeats (compared without regard to case) gets `_1`, `_2`, ... appended.
+`_columns` below keeps the header as written.
 
 The flow of this run is **`r flow`**. The spec is in `r spec_dir`. The files are in `r csv_dir`.
 
@@ -160,7 +159,7 @@ csvs <- found |> filter(is_csv)
 `r nrow(skipped_non_csv)` file(s) that are not CSV were not read.
 
 ```{r copies}
-# A name found more than once must hold the same bytes every time; a different content under one name stops that name.
+# A name found more than once must hold the same bytes every time. A different content under one name stops that name.
 # The files of the other flow are found by name and are not opened: they have no hash.
 copies <- csvs |>
   mutate(
@@ -539,7 +538,7 @@ convert_one_file <- function(row) {
   )
 }
 
-# A file that cannot be converted is a finding that names it; the others are still converted.
+# A file that cannot be converted is a finding that names it. The others are still converted.
 convert_one <- function(row) {
   tryCatch(
     convert_one_file(row),
@@ -605,7 +604,7 @@ files_read <- bind_rows(no_files, list_rbind(map(converted, "file"))) |>
     release = unname(RELEASE_LABELS[str_sub(release, -1)]),
     is_provisional = as.integer(embargoed),
     copies = as.integer(instances),
-    # raw/ holds one file per name, so a file's `instances` is 1; the copies found are in `copies`
+    # raw/ holds one file per name, so a file's `instances` is 1. The copies found are in `copies`
     instances = 1L
   ) |>
   arrange(school_year, file_name)
@@ -669,7 +668,7 @@ columns_read |>
 ```
 
 Columns the spec maps but for which EQAO's data dictionary has no wording (`without_eqao_text`) are listed
-in `_columns` (`documented = 0`); they are a note, not an error.
+in `_columns` (`documented = 0`). They are a note, not an error.
 
 ```{r findings}
 #| results: asis
@@ -691,8 +690,8 @@ write_raw_parquet(columns_read, file.path(raw_dir, "_columns.parquet"))
 db_file <- file.path(data_dir, "eqao.duckdb")
 unlink(c(db_file, str_c(db_file, ".wal")))
 con <- DBI::dbConnect(duckdb::duckdb(), db_file)
-# the views name their parquet files relative to the dataset folder: set that folder as DuckDB's search path to
-# open them from anywhere (the stage 2 document and the example analyses do)
+# the views name their parquet files relative to the dataset folder. Set that folder as DuckDB's search path to
+# open them from anywhere (the stage 2 document and the example analyses do this)
 invisible(DBI::dbExecute(
   con,
   str_c("set file_search_path = ", sql_text(data_dir))

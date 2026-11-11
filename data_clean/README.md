@@ -2,8 +2,8 @@
 
 `01_raw.qmd` and `02_tidy.qmd` write here, one folder per flow:
 
-* `restricted/`: the dataset built from the unsuppressed files and the student-level files. It holds student data: do not share it.
-* `public/`: the dataset built from the suppressed files only. This folder can be shared by itself.
+* `restricted/` holds the dataset built from the unsuppressed files and the student-level files. It contains student data. Do not share it.
+* `public/` holds the dataset built from the suppressed files only. You can share this folder by itself.
 
-Everything in these folders is rebuilt by rendering the two documents again; delete a folder to start that flow from scratch.
-Git does not track them. README.md (the top folder) describes the files.
+Render the two documents again to rebuild everything in these folders. To start a flow from scratch, delete its folder first.
+Git does not track these folders. The top-level README.md describes the files.

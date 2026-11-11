@@ -1,5 +1,5 @@
-# Runs after the site is rendered (_quarto.yml, project: post-render), and only for the whole site: a build document that
-# did not end with the verdict OK fails the render, so a script or a scheduled job sees it. The reports are in the site either way.
+# Runs after the site is rendered (_quarto.yml, project: post-render). It runs for the whole site only.
+# A build document that did not end with the verdict OK fails the render, so a script or a scheduled job sees it. The reports are in the site either way.
 
 if (nzchar(Sys.getenv("QUARTO_PROJECT_RENDER_ALL"))) {
   source("R/build.R")

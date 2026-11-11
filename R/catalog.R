@@ -1,20 +1,20 @@
-# The catalog: one small DuckDB file beside the data that names everything an analyst uses. It holds no
-# data, only a view of each parquet file, a few macros, the descriptions of all of them as comments, and one
-# table, `dictionary`, that lists every table, column and macro with its description.
+# The catalog is one small DuckDB file beside the data. It names everything an analyst uses. It holds no data.
+# It holds a view of each parquet file, a few macros, and the descriptions of all of them as comments.
+# It also holds one table, `dictionary`, that lists every table, column and macro with its description.
 #
-#   <root>/<flow>/eqao.duckdb          a view of each table of that flow's folder (restricted or public); the restricted one also shows
+#   <root>/<flow>/eqao.duckdb          a view of each table of that flow's folder (restricted or public). The restricted one also shows
 #                                      the public tables beside its own (public_results, ...)
 #
-# The database names the parquet files by paths RELATIVE to the folder the catalog is in, so the folder can be moved
-# or synced to another machine. DuckDB resolves a relative path against a session setting, so every session
+# The database names the parquet files by paths RELATIVE to the folder the catalog is in, so you can move the folder
+# or sync it to another machine. DuckDB resolves a relative path against a session setting. So every session
 # opens the catalog and then says where it is:
 #
 #   con <- DBI::dbConnect(duckdb::duckdb(), file.path(folder, "eqao.duckdb"), read_only = TRUE)
 #   DBI::dbExecute(con, paste0("SET file_search_path = ", DBI::dbQuoteString(con, folder)))
 #
-# Everyone opens it read-only (a read-write connection would lock the others out); scratch tables go in
+# Everyone opens it read-only (a read-write connection would lock the others out). Scratch tables go in
 # temporary tables or in a database of your own attached beside it.
-# Needs NUMBER_VALUES from tables.R (the value columns that hold a number; middle50_pct_correct is text and stays out of
+# Needs NUMBER_VALUES from tables.R (the value columns that hold a number. `middle50_pct_correct` is text and stays out of
 # `published_numbers`), and the tidyverse.
 
 # A value as a quoted SQL string, and a name as a quoted SQL identifier.
@@ -42,7 +42,7 @@ numbers_branch <- function(column) {
 
 # The tables that are made from the others by a query. They are written as parquet and described exactly like the others
 # (their descriptions are in spec/tidy.yaml, a column that is also in another table keeps that table's description). Each entry:
-# `needs` (the tables the query reads; the table is made only when they exist) and `sql`, in which {published_cells} stands for that table. The keys are in TABLE_KEYS.
+# `needs` (the tables the query reads, the table is made only when they exist) and `sql`, in which {published_cells} stands for that table. The keys are in TABLE_KEYS.
 DERIVED_TABLES <- list(
   published_numbers = list(
     needs = "published_cells",
@@ -83,7 +83,7 @@ derived_sql <- function(table, names) {
   str_glue_data(names, DERIVED_TABLES[[table]]$sql)
 }
 
-# The macros. `signature` and `sql` make the macro; `description` goes in the dictionary; `needs` (optional): the tables it reads, as for
+# The macros. `signature` and `sql` make the macro. `description` goes in the dictionary. `needs` (optional): the tables it reads, as for
 # the derived tables.
 CATALOG_MACROS <- list(
   share = list(
@@ -151,14 +151,14 @@ CATALOG_MACROS <- list(
 
 # The columns of the `dictionary` table itself.
 DICTIONARY_COLUMNS <- c(
-  name = "Name of the table; for a macro, its call with its arguments.",
+  name = "Name of the table. For a macro, its call with its arguments.",
   kind = "table or macro.",
   flow = "The flow the table reads: restricted or public. Empty for macros and for dictionary.",
   description = "What a row of the table is. Empty on column rows.",
   key = "The columns a row is unique on. Empty on column rows.",
   definition = "The SQL the table or macro is made of. Empty on column rows.",
-  column_position = "Position of the column in the table; empty on the row that describes the table itself.",
-  column_name = "Name of the column; empty on the row that describes the table itself.",
+  column_position = "Position of the column in the table. Empty on the row that describes the table itself.",
+  column_name = "Name of the column. Empty on the row that describes the table itself.",
   column_type = "DuckDB type of the column.",
   column_description = "What the column holds."
 )

@@ -7,7 +7,7 @@ execute:
 ---
 
 Each example answers one analyst question on the dataset the two stage documents write. The code uses only tidyverse, DBI, duckdb and arrow, so it runs in
-your own project once `dataset` holds the path of the dataset folder (`<EQAO_DATA>/restricted`; `public` for the public dataset). In RStudio, run the setup chunk first.
+your own project once `dataset` holds the path of the dataset folder (`<EQAO_DATA>/restricted`, or `public` for the public dataset). In RStudio, run the setup chunk first.
 
 **Contents**
 
@@ -80,7 +80,7 @@ tbl(con, "results") |> head(5) |> collect() |> glimpse()
 
 ## How many rows are there for each assessment?
 
-`count()` runs in DuckDB; `collect()` brings the small answer into R.
+`count()` runs in DuckDB. `collect()` brings the small answer into R.
 
 ```{r}
 tbl(con, "results") |>
@@ -124,7 +124,7 @@ tbl(con, "results") |>
 
 ## Reading one parquet file, with no database
 
-Every table is a plain parquet file in the folder. `arrow::read_parquet()` reads one into R; `arrow::open_dataset()` reads only what a query needs.
+Every table is a plain parquet file in the folder. `arrow::read_parquet()` reads one into R. `arrow::open_dataset()` reads only what a query needs.
 
 ```{r}
 arrow::read_parquet(file.path(dataset, "coverage.parquet")) |> head(5)
@@ -134,12 +134,12 @@ arrow::read_parquet(file.path(dataset, "coverage.parquet")) |> head(5)
 
 Fourteen tables hold the figures EQAO publishes. Each is one kind of figure, and each has the same shape:
 
-- `org_level` (`province`, `board`, `school`) is a column, so the three levels are three values of one filter. A school's row lists its school; a board's row has `school_mident` `"none"`.
+- `org_level` (`province`, `board`, `school`) is a column, so the three levels are three values of one filter. A school's row lists its school. A board's row has `school_mident` set to `"none"`.
 - `results` (met the standard, participation), `levels` (the students at each level), `participation` (the statuses), `assessments`, `profile`, `questionnaire`, `strands`, and the cohort tables
   `cohorts`, `cohort_results` and `cohort_transitions` are about all students.
 - `results_by_group`, `levels_by_group`, `strands_by_group` and `questionnaire_by_group` are the same figures for a student group (`group_type` and `subgroup`). Groups overlap (a girl can be an
   English language learner), so groups are rows of these tables only and never of the plain ones. Do not add up the groups of one table.
-- A row carries the figures of the organisations above it as columns: a school's row has `board_` and `province_` columns, a board's row has `province_` columns, a group's row also has `all_students_`.
+- A row carries the figures of the organisations above it as columns. A school's row has `board_` and `province_` columns. A board's row has `province_` columns. A group's row also has `all_students_` columns.
   They hold percents and averages only, so most comparisons need no join.
 - Every number has a reason beside it. `percent_na_reason` is `"none"` where the percent is present, and the source's reason (`not_reported`, `below_one_percent`, ...) where it is `NA`.
   Key columns are never `NA`: where one does not apply they hold `"none"`.
@@ -151,19 +151,19 @@ Fourteen tables hold the figures EQAO publishes. Each is one kind of figure, and
 
 ## Parquet files or the DuckDB database?
 
-The dataset is the same either way; you choose how to open it.
+The dataset is the same either way. You choose how to open it.
 
 **Parquet files** (`<table>.parquet`) are plain files: one table each, with its column types and descriptions inside. Any tool
 reads them: R (arrow, or DuckDB), Python (pandas, polars), Power BI, Excel add-ins. They are the dataset itself, so copy them, share the public ones, or
 read one without opening anything else. Use them when you want one table, when your tool is not R, or when you want nothing between you and the data.
 With arrow, `open_dataset()` reads only the columns and rows a query needs.
 
-**The DuckDB database** (`eqao.duckdb`, optional) holds no data. It is a catalogue: a view for each parquet file, and the macros
-(`source_changes()`, `columns_of()`, ...), so you can join tables and ask questions in SQL or dplyr without knowing which file is which. Use it when a
-question spans several tables, or you want the macros. It is opened read-only, and deleting it loses nothing.
+**The DuckDB database** (`eqao.duckdb`, optional) holds no data. It is a catalogue with a view for each parquet file and the macros
+(`source_changes()`, `columns_of()`, ...). You can join tables and ask questions in SQL or dplyr without knowing which file is which. Use it when a
+question spans several tables, or when you want the macros. Open it read-only. Deleting it loses nothing.
 
-In short: **parquet for one table or another tool, the catalogue for joins and the macros**. The two examples below that say "dplyr on DuckDB" and
-"arrow on parquet" give the same answer; the setup chunk opens both.
+In short, use parquet for one table or another tool. Use the catalogue for joins and the macros. The two examples below that say "dplyr on DuckDB" and
+"arrow on parquet" give the same answer. The setup chunk opens both.
 
 ```{r tables}
 #| code-fold: true
@@ -217,10 +217,10 @@ board_id <- board$board_mident
 
 # Report extracts
 
-The extracts a board report usually needs, for one stage at a time. The setting below is elementary (Grades 3 and 6); for secondary, change `report_assessments` to
-`c("G9", "G10")` and the school will be a secondary school. "Met the standard" is the share of the students who fully participated that are at level 3 or 4 (Grades 3, 6 and 9) and the
-share successful on the OSSLT (Grade 10). Grade 10 has a row for each eligibility (first-time or previously eligible) and administration; the extracts keep the `overall`
-administration, and the [Grade 10 section](#grade-10-osslt) shows the others. A percent EQAO withholds is `NA` and shows as a gap or a dash.
+These are the extracts a board report usually needs, for one stage at a time. The setting below is elementary (Grades 3 and 6). For secondary, change `report_assessments` to
+`c("G9", "G10")`, and the school will be a secondary school. "Met the standard" is the share of the students who fully participated that are at level 3 or 4 (Grades 3, 6 and 9) and the
+share successful on the OSSLT (Grade 10). Grade 10 has a row for each eligibility (first-time or previously eligible) and administration. The extracts keep the `overall`
+administration. The [Grade 10 section](#grade-10-osslt) shows the others. A percent EQAO withholds is `NA` and shows as a gap or a dash.
 
 ```{r report-setup}
 options(knitr.kable.NA = "–")
@@ -633,7 +633,7 @@ readable <- function(x) str_to_sentence(str_replace_all(x, "_", " "))
 
 ## 11. Which first-time eligible students at the school were not yet successful on the OSSLT?
 
-The outcome is the level-like result; the scale score is the number behind it. Change `osslt_outcome` to list another outcome
+The outcome is the level-like result. The scale score is the number behind it. Change `osslt_outcome` to list another outcome
 (`successful`, `deferred`, `absent`, ...).
 
 ```{r}
@@ -677,9 +677,9 @@ secondary_students |>
 
 ## 12. Which Grade 9 mathematics students at the school are at which level, and what is their dot score?
 
-The level says which of the four bands the student is in; the dot score places the student inside the band (EQAO writes it as a number
-or a range such as 2.1-2.9). Students are listed from the highest level down. A few Grade 9 students have a second record with the administration `winter`; the Grade 9 examples
-keep the `spring` record, so a student counts once (this matches the registered count of `results`).
+The level says which of the four bands the student is in. The dot score places the student inside the band (EQAO writes it as a number
+or a range such as 2.1-2.9). The list starts with the highest level. A few Grade 9 students have a second record with the administration `winter`. The Grade 9 examples
+keep the `spring` record, so each student counts once (this matches the registered count of `results`).
 
 ```{r}
 secondary_students |>
@@ -716,7 +716,7 @@ secondary_students |>
 
 ## 13. How do the Grade 9 dot scores spread within each level at the school?
 
-A dot score that is a single number is averaged; one written as a range or a code stays out of the numbers (`NA`).
+The code averages a dot score that is a single number. A dot score written as a range or a code stays out of the numbers (`NA`).
 
 ```{r}
 secondary_students |>
@@ -795,7 +795,7 @@ tbl(con, "coverage") |>
 
 ## 17. Which student groups does EQAO publish results for in Grade 9?
 
-Two ways to read the same rows: dplyr on the DuckDB database (`tbl(con, ...)`), and arrow on the parquet file (`parquet(...)`). The verbs are the same; arrow has no database to connect to, and does the summarising before `collect()` just as DuckDB does.
+These are two ways to read the same rows: dplyr on the DuckDB database (`tbl(con, ...)`) and arrow on the parquet file (`parquet(...)`). The verbs are the same. Arrow has no database to connect to, and it summarises before `collect()` just as DuckDB does.
 
 ::: {.panel-tabset}
 
@@ -1121,7 +1121,7 @@ school_g9 |>
 
 ## 30. What did the latest file report for this year and the two before it?
 
-Each file carries its own year and two prior-year columns; `data_year` says which year a figure describes. The prior-year figures are in `published_cells` only.
+Each file carries its own year and two prior-year columns. `data_year` says which year a figure describes. The prior-year figures are in `published_cells` only.
 
 ```{r}
 published_cells |>
@@ -1315,7 +1315,7 @@ profile |>
 
 ## 39. How many Grade 3 students were enrolled, fully participated, were exempt or absent?
 
-`participation` has one row per status; the statuses add up to the registered students (`registered_count`).
+`participation` has one row per status. The statuses add up to the registered students (`registered_count`).
 
 ```{r}
 participation |>
@@ -1562,8 +1562,8 @@ strands_by_group |>
 
 # Cohorts
 
-A cohort follows the same students from one assessment to the next (`G3_G6`, `G6_G9`, `G6_G10`), matched by EQAO. `cohorts` holds the sizes, `cohort_results` the share that met the standard by whether they
-met it before, and `cohort_transitions` the level they were at and the level they reached.
+A cohort follows the same students from one assessment to the next (`G3_G6`, `G6_G9`, `G6_G10`), matched by EQAO. `cohorts` holds the sizes. `cohort_results` holds the share that met the standard, split by whether they
+met it before. `cohort_transitions` holds the level they were at and the level they reached.
 
 ## 50. How many students are in the Grade 9 cohort, and how many fully participated and matched?
 
@@ -1588,7 +1588,7 @@ cohorts |>
 
 ## 51. Of the students at each Grade 6 level, what share reached level 3 or 4 in Grade 9?
 
-`from_count` is the number of students at the Grade 6 level; the counts of the two Grade 9 levels add up to the students who reached 3 or 4. A Grade 6 level with a withheld count shows no share, because a sum
+`from_count` is the number of students at the Grade 6 level. The counts of the two Grade 9 levels add up to the students who reached 3 or 4. A Grade 6 level with a withheld count shows no share, because a sum
 that skips it would be wrong.
 
 ```{r}
@@ -1640,7 +1640,7 @@ cohort_results |>
 
 ## 53. How did the Grade 6 level of the board's students change by Grade 9?
 
-Each row of `cohort_transitions` is a pair of levels; `percent` is the share of the students at the first level who reached the second, so each row of the table adds up to about 100.
+Each row of `cohort_transitions` is a pair of levels. `percent` is the share of the students at the first level who reached the second, so each row of the table adds up to about 100.
 
 ```{r}
 cohort_transitions |>
@@ -1934,7 +1934,7 @@ g9_math |>
 
 ## 64. Why do some Grade 9 students have no mathematics level?
 
-`student_results` keeps the grade's own result; the results carried over from earlier grades are in `student_prior_grade_results`.
+`student_results` keeps the grade's own result. `student_prior_grade_results` holds the results carried over from earlier grades.
 
 ```{r}
 g9_math |>
@@ -1983,7 +1983,7 @@ g9_math |>
 
 ## 67. How many students are there at each school, by gender?
 
-`students` has one row per student record, so `n()` is a number of records (a Grade 9 student who wrote twice has two). These are all the records on the school's list, also those EQAO leaves out of its figures; the gender counts EQAO publishes (`profile`) are of the students who fully participated, so they are smaller.
+`students` has one row per student record, so `n()` counts records (a Grade 9 student who wrote twice has two). These are all the records on the school's list, including those EQAO leaves out of its figures. The gender counts EQAO publishes (`profile`) cover only the students who fully participated, so they are smaller.
 
 ```{r}
 students |>
@@ -1998,7 +1998,7 @@ students |>
 
 ## 68. How do the same students' Grade 6 and Grade 9 mathematics levels compare?
 
-One student's results across assessments are the rows of `student_results` with the same `student_oen`; one `pivot_wider()` puts them side by side. Grades 3 and 6 share the assessment `G36`, told apart by `grade`.
+One student's results across assessments are the rows of `student_results` with the same `student_oen`. One `pivot_wider()` puts them side by side. Grades 3 and 6 share the assessment `G36`, and `grade` tells them apart.
 
 ```{r}
 student_results |>
@@ -2105,8 +2105,8 @@ tbl(con, "boards") |>
 ## 73. Which student records count toward their school's published figures?
 
 A student can write, have a result, and still not count in the school's aggregate reports. EQAO says so for every student record in `include_school`, `include_board` and
-`include_provincial` (`included`, `excluded` or `excluded_not_eligible`, `excluded_not_fully_participating`, or included as a no-data case). The dataset turns them into columns that say whether a row
-is in a published figure, so that nobody has to apply the rule: `counts_in_overall_fully_participating` and `counts_in_overall_registered` on `student_results`. A row is one subject; the Grade 3 and 6
+`include_provincial` (`included`, `excluded` or `excluded_not_eligible`, `excluded_not_fully_participating`, or included as a no-data case). The dataset turns these into columns that say whether a row
+is in a published figure, so nobody has to apply the rule: `counts_in_overall_fully_participating` and `counts_in_overall_registered` on `student_results`. A row is one subject. The Grade 3 and 6
 `overall` row is FALSE, so a count without a subject filter does not count a student four times.
 
 ```{r}
@@ -2118,8 +2118,8 @@ student_results |>
   knitr::kable()
 ```
 
-Counting the TRUE rows by school and subject gives the school's published `fully_participating_count`. The build checks it for every school and stops when fewer than 95% agree. Here the two are put side by
-side for the latest year (Grades 3 and 6 share the assessment `G36` in the student tables, told apart by `grade`; Grade 10 is the first-time eligible students):
+Counting the TRUE rows by school and subject gives the school's published `fully_participating_count`. The build checks it for every school and stops when fewer than 95% agree. Here the two sit side by
+side for the latest year. In the student tables, Grades 3 and 6 share the assessment `G36`, and `grade` tells them apart. Grade 10 means the first-time eligible students:
 
 ```{r}
 rebuilt <- student_results |>

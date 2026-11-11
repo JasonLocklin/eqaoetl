@@ -1,6 +1,7 @@
-# The analysis tables: the figures of published_cells that most questions need, one table per kind of figure, the organisation
-# level a column (`org_level`), student groups in the `_by_group` table, and the matching figures of the organisations above a row beside it
-# (`board_`, `province_`, `all_students_` columns). Each table is one query over published_cells; this file builds the queries.
+# The analysis tables hold the figures of published_cells that most questions need, one table per kind of figure.
+# The organisation level is a column (`org_level`), and student groups are in the `_by_group` table.
+# The matching figures of the organisations above a row sit beside it (`board_`, `province_`, `all_students_` columns).
+# Each table is one query over published_cells. This file builds the queries.
 #
 # Needs str_glue() and the helpers of catalog.R (sql_text). {published_cells} stands for the table in every query, as in DERIVED_TABLES.
 
@@ -19,10 +20,10 @@ SPINE <- c(
   "language"
 )
 SPINE_STATUS <- c("record_status", "is_provisional")
-# What identifies the organisation, year, assessment and administration of a row; the names and status are said of it and are not part of joins.
+# What identifies the organisation, year, assessment and administration of a row. The names and status are said of it and are not part of joins.
 ORG_KEY <- c("school_year", "release", "org_level", "board_mident", "school_mident", "assessment", "eligibility", "administration", "language")
 
-# The columns a comparison row must agree on: the table's key without the organisation. Never record_status or is_provisional (funding_type is not in the analysis tables; published_cells has it).
+# The columns a comparison row must agree on: the table's key without the organisation. Never record_status or is_provisional (funding_type is not in the analysis tables, published_cells has it).
 MATCH <- c("school_year", "release", "assessment", "eligibility", "administration", "language", "subject")
 
 # Student groups: the type of each, so that the groups of one type are told apart from those of another (they overlap across types).
@@ -51,8 +52,8 @@ group_type_sql <- function(column = "subgroup") {
   )
 }
 
-# The year's own achievement cells with the columns of the spine filled (`none` where an organisation column does not apply) and the subject
-# of Grade 9 and Grade 10 spelled out: Grade 9 has one subject, mathematics, and Grade 10 one test, the literacy test (EQAO publishes subject none for them).
+# The year's own achievement cells with the columns of the spine filled (`none` where an organisation column does not apply).
+# The subject of Grade 9 and Grade 10 is spelled out. Grade 9 has one subject, mathematics. Grade 10 has one test, the literacy test (EQAO publishes subject none for them).
 achievement_cells_sql <- function() {
   str_c(
     "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
@@ -79,8 +80,8 @@ pivot_columns <- function(atom, values, as = atom) {
 }
 
 # The atom each cell is (or none): the three figures of a row of `results`. Registered students are published by subject (Grades 3 and 6), as
-# `students` (Grade 9) or as `eligible` (Grade 10); the number of fully participating students of a group is `fully_participating` (Grades 9 and 10) or the
-# students with an achievement level (Grades 3 and 6); met the standard is level 3 or 4, or successful.
+# `students` (Grade 9) or as `eligible` (Grade 10). The number of fully participating students of a group is `fully_participating` (Grades 9 and 10) or the
+# students with an achievement level (Grades 3 and 6). Met the standard is level 3 or 4, or successful.
 RESULT_ATOM_SQL <- str_c(
   "case ",
   "when subgroup = 'all' and indicator = 'students' and category in ('all', 'none') and (assessment = 'G9' or (assessment in ('G3', 'G6') and subject <> 'none')) then 'registered' ",
@@ -120,9 +121,11 @@ results_pivot_sql <- function() {
   )
 }
 
-# The columns of one comparison: the value of the same figure at the board and at the province (and, for a group, at everyone), beside the row, with
-# the reason when it is not there: the matched row's own reason, not_in_source when no row matches, not_applicable when the comparison does not apply
-# to the level of the row (a board has no board above it).
+# The columns of one comparison. Beside the row, they hold the value of the same figure at the board and at the province (and, for a group, at everyone).
+# When the value is not there, they hold the reason. There are three reasons.
+#   The matched row's own reason.
+#   not_in_source, when no row matches.
+#   not_applicable, when the comparison does not apply to the level of the row (a board has no board above it).
 comparison_columns <- function(values, prefix, applies) {
   str_c(
     map_chr(values, \(v) {
@@ -138,7 +141,7 @@ comparison_columns <- function(values, prefix, applies) {
 # The join to the rows of `table` one organisation level above: same match columns, and for a school its own board. `extra`: more columns the rows must agree on.
 level_join <- function(table, alias, level, match, extra = character()) {
   on <- str_c(alias, ".", unique(c(match, extra)), " = r.", unique(c(match, extra)), collapse = " and ")
-  # equalities only, so that the engine hashes the join; the rows a level does not apply to are masked in the select (comparison_columns)
+  # equalities only, so that the engine hashes the join. The rows a level does not apply to are masked in the select (comparison_columns)
   str_c(
     "left join ", table, " ", alias, " on ", alias, ".org_level = ", sql_text(level),
     if (level == "board") str_c(" and ", alias, ".board_mident = r.board_mident"),
@@ -146,8 +149,8 @@ level_join <- function(table, alias, level, match, extra = character()) {
   )
 }
 
-# The select of a table with its comparison columns: `base` is the CTE of the table's rows, `cols` the columns of the table itself, `values` the figures
-# to copy. For a group table `all` names the CTE of the rows of everyone (`all_students_`), joined on the same organisation.
+# The select of a table with its comparison columns. `base` is the CTE of the table's rows, `cols` holds the columns of the table itself, and `values` holds the figures
+# to copy. For a group table, `all` names the CTE of the rows of everyone (`all_students_`), joined on the same organisation.
 with_comparisons <- function(base, cols, values, match = MATCH, extra = character(), all = NULL) {
   all_join <- if (!is.null(all)) {
     str_c(
@@ -266,7 +269,7 @@ achievement_with_sql <- function() {
 
 STATUSES <- c("fully_participating", "exempted", "exempt", "absent", "no_data", "deferred", "osslc", "insufficient_evidence")
 
-# `participation`: one row per organisation, ..., subject and status. The statuses are rows (a status is not a column to forget when adding); the registered students
+# `participation`: one row per organisation, ..., subject and status. The statuses are rows (a status is not a column to forget when adding). The registered students
 # the percent is of, and the share that met the standard (a context column), are beside each row.
 participation_sql <- function() {
   str_c(
@@ -307,8 +310,8 @@ ASSESSMENT_NA_REASONS <- c(
   "fully_participating_any_subject_count_na_reason", "fully_participating_any_subject_percent_na_reason", "eligible_count_na_reason", "schools_count_na_reason"
 )
 
-# `assessments`: the figures of a whole assessment of an organisation, which are not totals of the subject rows (a student in the fully participating
-# count of any subject need not be fully participating in all): one row per organisation, year, assessment, eligibility, administration and language.
+# `assessments`: the figures of a whole assessment of an organisation. They are not totals of the subject rows, because a student in the fully participating
+# count of any subject need not be fully participating in all. There is one row per organisation, year, assessment, eligibility, administration and language.
 assessments_sql <- function() {
   str_c(
     "with cells as (", achievement_cells_sql(), "), ",
@@ -336,8 +339,8 @@ assessments_sql <- function() {
 
 PROFILE_EXCLUDED <- c(STATUSES, "students", "eligible", "schools", "overall_achievement", "successful", "not_yet_successful")
 
-# `profile`: who the students are. One row per organisation, ..., subject, characteristic and value; a program (English language learner, special education needs,
-# French Immersion, ...) is a characteristic with the value `yes`. `base_count` is the fully participating students (of the subject, or of any); the published percent is of the group EQAO's definition names, so it is not recomputed from count / base_count.
+# `profile`: who the students are. One row per organisation, ..., subject, characteristic and value. A program (English language learner, special education needs,
+# French Immersion, ...) is a characteristic with the value `yes`. `base_count` is the fully participating students (of the subject, or of any). The published percent is of the group EQAO's definition names, so it is not recomputed from count / base_count.
 profile_sql <- function() {
   str_c(
     "with cells as (", achievement_cells_sql(), "), ",
@@ -363,7 +366,7 @@ profile_sql <- function() {
 
 # ---- questionnaires ---------------------------------------------------------------------------------------------------------------------------------
 
-# The questionnaire cells with the columns of the spine filled; `respondent` says who answered.
+# The questionnaire cells with the columns of the spine filled. `respondent` says who answered.
 questionnaire_cells_sql <- function() {
   str_c(
     "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
@@ -422,7 +425,7 @@ strand_cells_sql <- function() {
 }
 
 # `strands` and `strands_by_group`: one row per organisation, ..., strand and (student group). The statistics are variables of one observation, the students
-# of the group; `fully_participating_count` is how many there are. For everyone, the share that met the standard is beside the row as context.
+# of the group. `fully_participating_count` is how many there are. For everyone, the share that met the standard is beside the row as context.
 strands_sql <- function(by_group = FALSE) {
   strand_kind <- str_c("case when indicator in (", str_c(sql_text(CATEGORY_STRANDS), collapse = ", "), ") then 'achievement_category' else 'content_strand' end")
   columns <- c(
@@ -462,8 +465,8 @@ strands_sql <- function(by_group = FALSE) {
 
 LEVEL_LABELS <- c("below_level_1", "level_1", "level_2", "level_3", "level_4")
 
-# The cohort cells: the students of a grade who were also tested in an earlier grade (Grade 6 from Grade 3, Grade 9 from Grade 6, Grade 10 from Grade 6). `assessment`
-# is the later grade; `cohort` names the pair.
+# The cohort cells: the students of a grade who were also tested in an earlier grade.
+# The pairs are Grade 6 from Grade 3, Grade 9 from Grade 6, and Grade 10 from Grade 6. `assessment` is the later grade. `cohort` names the pair.
 cohort_cells_sql <- function() {
   str_c(
     "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
@@ -500,8 +503,8 @@ cohorts_sql <- function() {
   )
 }
 
-# `cohort_results`: the cohort split by whether its students met the standard in the earlier grade (the 2 by 2 of EQAO's L34 and B34 columns) and how many of
-# each met it in the later grade (Grade 10: were successful on the OSSLT).
+# `cohort_results`: the cohort split by whether its students met the standard in the earlier grade (the 2 by 2 of EQAO's L34 and B34 columns).
+# For each part, it also gives how many met the standard in the later grade (Grade 10: were successful on the OSSLT).
 cohort_results_sql <- function() {
   columns <- c(SPINE, SPINE_STATUS, COHORT_KEY, "prior_standard", "from_count", "from_count_na_reason", "met_standard_count", "met_standard_count_na_reason",
                "met_standard_percent", "met_standard_percent_na_reason")
@@ -525,7 +528,8 @@ cohort_results_sql <- function() {
   )
 }
 
-# `cohort_transitions`: the 5 by 5 of the level in the earlier grade and the level in the later grade (Grade 10: the Grade 6 level and successful or not yet).
+# `cohort_transitions`: the 5 by 5 of the level in the earlier grade and the level in the later grade.
+# For Grade 10, it is the Grade 6 level and successful or not yet.
 cohort_transitions_sql <- function() {
   columns <- c(SPINE, SPINE_STATUS, COHORT_KEY, "from_outcome", "to_outcome", "count", "count_na_reason", "percent", "percent_na_reason", "from_count", "from_count_na_reason")
   levels <- str_c(sql_text(LEVEL_LABELS), collapse = ", ")

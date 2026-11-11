@@ -1,8 +1,9 @@
 # Where every published number goes (the "do not lose data" rule). Each number of published_cells (the current window) has one HOME in an analysis table:
-# a column that holds it once. A number the same students' other cells already give is a COPY of another cell (checked for equality where the data lets us); a few
-# are DERIVABLE (the other cell of a 2 by 2) or not figures of the analysis tables (the respondents of a block of questions). The build compares, for each home,
-# how many numbers published_cells has with how many the table column holds, and stops when a number is in neither a home nor a named exclusion.
-# Predicates are SQL over published_cells; `where` restricts the rows of the table (a column that also holds a copy).
+# a column that holds it once. A number the same students' other cells already give is a COPY of another cell (checked for equality where the data lets us). A few
+# are DERIVABLE (the other cell of a 2 by 2) or not figures of the analysis tables (the respondents of a block of questions).
+# For each home, the build compares how many numbers published_cells has with how many the table column holds.
+# It stops when a number is in neither a home nor a named exclusion.
+# Predicates are SQL over published_cells. `where` restricts the rows of the table (a column that also holds a copy).
 
 ACHIEVEMENT <- "product = 'achievement'"
 STATUS_INDICATORS <- "'exempted', 'exempt', 'absent', 'no_data', 'deferred', 'osslc', 'insufficient_evidence'"
@@ -64,7 +65,7 @@ ANALYSIS_HOMES <- list(
        str_c("product = 'cohort' and ((", TRANSITIONS, " and from_category in ", LEVELS_SQL, " and category in ", LEVELS_SQL, ") or (", GRADE10_FROM_LEVEL, " and category in ", LEVELS_SQL, "))"))
 )
 
-# What is not a home. `copy`: the same students' figure is held in the table named; `derivable`: the number is the total of the cell(s) held minus the cell held; `block`: not a
+# What is not a home. `copy`: the same students' figure is held in the table named. `derivable`: the number is the total of the cell(s) held minus the cell held. `block`: not a
 # figure of a table. Copies are compared with their source by the checks of the build where the data has both (warnings: the real data decides).
 ANALYSIS_EXCLUSIONS <- list(
   list(id = "questionnaire files repeat the participation and achievement figures", kind = "copy", of = "results, results_by_group, levels_by_group",

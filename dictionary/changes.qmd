@@ -79,7 +79,7 @@ if (length(years) < 2) {
     cat(
       "\n",
       nrow(differ) - 25,
-      " more; run the macro for all of them.\n",
+      " more. Run the macro for all of them.\n",
       sep = ""
     )
   }

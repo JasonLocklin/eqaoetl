@@ -26,7 +26,7 @@ editor: visual
 # The board report of the legacy report script, with the same text, tables and figures, read from the tidy dataset.
 # The legacy version built one wide table from the raw CSV files (a column per measure, subject and student group) and
 # picked columns by pasted names. Here each figure is a row of `results` (all students) or `results_by_group` (a student
-# group), and `participation` is read from `assessments` and `results`: the measure is a filter, not a column name.
+# group). `participation` is read from `assessments` and `results`. The measure is a filter, not a column name.
 # install the packages this document uses, if they are missing
 for (p in c(
   "DBI",
@@ -49,7 +49,7 @@ library(ggrepel)
 
 library(DBI)
 library(duckdb)
-# The dataset is <EQAO_DATA>/restricted (../data_clean/restricted without EQAO_DATA); type another folder's path to use it.
+# The dataset is <EQAO_DATA>/restricted (../data_clean/restricted without EQAO_DATA). Type another folder's path to use it.
 dataset <- file.path(Sys.getenv("EQAO_DATA", "../data_clean"), "restricted")
 con <- dbConnect(duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)
 invisible(dbExecute(
@@ -88,8 +88,8 @@ board_figures <- function(table) {
     mutate(measure = if_else(assessment == "G10", eligibility, subject))
 }
 
-# Percent of students at the provincial standard (levels 3 and 4; Grade 10: successful) in Grades 3, 6 and 9 by subject
-# and in Grade 10 by eligibility, for all students and the four student groups of the report.
+# Percent of students at the provincial standard (levels 3 and 4, Grade 10: successful).
+# The table covers Grades 3, 6 and 9 by subject and Grade 10 by eligibility, for all students and the four student groups of the report.
 all_students <- board_figures("results") |>
   transmute(
     school_year,
@@ -142,7 +142,7 @@ eligibility_names <- c(
   "OSSLT: PE" = "Previously eligible"
 )
 
-# One row per year, organisation, grade, subject and student group; `value` is a proportion from 0 to 1, empty where
+# One row per year, organisation, grade, subject and student group. `value` is a proportion from 0 to 1, empty where
 # EQAO publishes no percent. A year, grade and subject without a single percent is left out.
 standard <- union_all(all_students, student_groups) |>
   collect() |>
@@ -162,7 +162,7 @@ standard <- union_all(all_students, student_groups) |>
   ) |>
   arrange(year, org_level, school_mident, grade, Subject, group)
 
-# Board participation: percent of students fully participating. Grades 3 and 6: in at least one subject (`assessments`);
+# Board participation: percent of students fully participating. Grades 3 and 6: in at least one subject (`assessments`).
 # Grade 9: in mathematics, Grade 10: in the OSSLT, by eligibility (`results`).
 participation <- union_all(
   tbl(con, "assessments") |>
@@ -218,7 +218,7 @@ board_all <- standard |>
 schools <- standard |> filter(org_level == "school", !is.na(school_name))
 
 pct <- function(x, accuracy = 1) percent(x, accuracy = accuracy)
-# "72% (+3%)": a result with its change from the prior year; "—" where there is no result.
+# "72% (+3%)": a result with its change from the prior year. "—" where there is no result.
 format_result_change <- function(result, change) {
   case_when(
     is.na(result) ~ "—",
@@ -295,7 +295,7 @@ osslt_narrative_summary <- function() {
   if (nrow(current) == 0) {
     return("No OSSLT results available.")
   }
-  # one sentence per eligibility group; the previously eligible change is given to one decimal
+  # one sentence per eligibility group. The previously eligible change is given to one decimal
   sentence <- function(subject_name, opening, accuracy) {
     row <- current |> filter(Subject == subject_name)
     if (nrow(row) == 0) {
@@ -512,7 +512,7 @@ trend_plot <- function(
 }
 
 # The look both school figures share: one point per school, the highest and the lowest school of each panel named.
-# `data` has `value`, `school_name` and the facet columns named in `...`; `facets` is the facet layer.
+# `data` has `value`, `school_name` and the facet columns named in `...`. `facets` is the facet layer.
 school_distribution_plot <- function(
   data,
   ...,
@@ -524,7 +524,7 @@ school_distribution_plot <- function(
   spacing,
   plot_margin
 ) {
-  # the highest and the lowest school of each panel; of several with the same value, the first by name
+  # the highest and the lowest school of each panel. Of several with the same value, the first by name
   extreme <- function(pick, type) {
     data |>
       group_by(...) |>
@@ -694,7 +694,7 @@ if (is.na(board_mident) || !all(has)) {
 
 # Executive Summary
 
-This report provides a summary of EQAO results of the `r board_name` for Grades 3, 6, and 9, and Grade 10 OSSLT results for `r latest_year` at the Board and School levels.
+This report summarises the EQAO results of the `r board_name` for Grades 3, 6 and 9, and the Grade 10 OSSLT results, for `r latest_year`. It covers the board and school levels.
 
 `r subject_narrative_summary("Reading")`
 
@@ -953,7 +953,7 @@ schools |>
 
 ```{r}
 #| label: equity-summary
-# This year's result and its change, a column per student group; "—" where a group has no result.
+# This year's result and its change, a column per student group. "—" where a group has no result.
 group_changes <- function(data, ...) {
   data |>
     filter(year == latest_year, group != "All") |>

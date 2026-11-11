@@ -1,5 +1,5 @@
 # What the build page and the render scripts need to know about the four build documents. Each document ends by writing a
-# `_status.txt` in the folder it built: line 1 is the verdict (OK or ERRORS), line 2 the flow, line 3 the minutes it took.
+# `_status.txt` in the folder it built. Line 1 is the verdict (OK or ERRORS). Line 2 is the flow. Line 3 is the minutes it took.
 # The four, in the order they are rendered: the public flow first (the restricted tidy document shows it beside its own tables).
 
 build_documents <- function() {

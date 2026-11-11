@@ -2,49 +2,50 @@
 title: "Setup"
 ---
 
-How to set up the raw data, build the dataset and open this site. The folder you work in is the project folder, the one that holds `_quarto.yml`.
+This page shows how to set up the raw data, build the dataset and open this site. Work in the project folder, the one that holds `_quarto.yml`.
 
 ## First run
 
-1. **Install** [R](https://cran.r-project.org) 4.3 or newer and [Quarto](https://quarto.org) 1.4 or newer (tested with R 4.5 and Quarto 1.8). On Windows, tick
-   "add to PATH" for Quarto; open a **new** terminal afterwards (PowerShell, or the Terminal tab of RStudio) in the project folder.
-2. **Say where the data goes.** Set the environment variable `EQAO_DATA` to the folder that will hold the two datasets, `restricted/` and `public/`. In
-   `~/.Renviron` (`usethis::edit_r_environ()` opens it) add one line, `EQAO_DATA=D:/eqao/data_clean`, and restart R. The build documents write
-   there and the dictionary and the examples read from there. Without it, everything uses `data_clean/` in the project folder.
-   The build lets its database use 6 GB of memory and spills the rest to disk; on a computer with plenty of memory, set `EQAO_MEMORY_LIMIT` (for example `12GB`) the same way.
-3. **Copy the EQAO files** into `data_raw/`, as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (`data_raw/README.md`).
-4. **Build everything**: `quarto render`. It installs the R packages that are missing, checks the computer and the file names in `data_raw/` (a failure says
-   what to fix, and a file name that no spec recognises is listed: `spec/README.md` says how to add a rule for it), renders the four build documents
-   (stage 1 and stage 2 of the public dataset, then of the restricted one), and then the rest of the site, which reads what they wrote.
-   Allow 10 to 20 minutes on a full set of school years, and keep the computer awake. The render ends with an error when a build document does not end
+1. Install [R](https://cran.r-project.org) 4.3 or newer and [Quarto](https://quarto.org) 1.4 or newer (tested with R 4.5 and Quarto 1.8). On Windows, tick
+   "add to PATH" for Quarto. Then open a new terminal in the project folder (PowerShell, or the Terminal tab of RStudio).
+2. Say where the data goes. Set the environment variable `EQAO_DATA` to the folder that will hold the two datasets, `restricted/` and `public/`. Open
+   `~/.Renviron` (`usethis::edit_r_environ()` opens it), add the line `EQAO_DATA=D:/eqao/data_clean`, and restart R. The build documents write
+   to that folder. The dictionary and the examples read from it. Without the variable, everything uses `data_clean/` in the project folder.
+   The build lets its database use 6 GB of memory and spills the rest to disk. On a computer with plenty of memory, set `EQAO_MEMORY_LIMIT` (for example `12GB`) the same way.
+3. Copy the EQAO files into `data_raw/` as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (see `data_raw/README.md`).
+4. Build everything with `quarto render`. It installs the R packages that are missing. It checks the computer and the file names in `data_raw/`. If a check fails, the message
+   says what to fix, and it lists each file name that no spec recognises (`spec/README.md` says how to add a rule for it). Then it renders the four build documents
+   (stage 1 and stage 2 of the public dataset, then of the restricted one). Last, it renders the rest of the site, which reads what the build documents wrote.
+   A full set of school years takes 10 to 20 minutes. Keep the computer awake. The render ends with an error when a build document does not end
    with the verdict OK.
-5. **Read the verdicts** on the [Build](build.qmd) page; every line should say `OK`. Each report has the detail.
-6. **Open the site**: `_site/index.html`, or `quarto preview` to serve it. If a page opens without its styles, or the search box does not work, the browser has
-   refused to load the site's scripts from a file on disk (some browsers and sandboxes do): serve the folder instead with `quarto preview` in the project folder,
-   or `python3 -m http.server --directory _site` and open `http://localhost:8000`.
-7. **Use the data**: `<EQAO_DATA>/restricted/` and `<EQAO_DATA>/public/`, described on the [dictionary](index.qmd) pages.
+5. Read the verdicts on the [Build](build.qmd) page. Every line should say `OK`. Each report has the detail.
+6. Open the site at `_site/index.html`, or run `quarto preview` to serve it. Some browsers and sandboxes refuse to load the site's scripts from a file on disk.
+   Then a page opens without its styles, or the search box does not work. In that case serve the folder with `quarto preview` in the project folder,
+   or with `python3 -m http.server --directory _site`, and open `http://localhost:8000`.
+7. Use the data in `<EQAO_DATA>/restricted/` and `<EQAO_DATA>/public/`. The [dictionary](index.qmd) pages describe them.
 
-To render one document, for example after fixing a spec: `quarto render 02_tidy_public.qmd`. A stage 2 document needs its stage 1 document to have run
+To render one document, for example after you fix a spec, run `quarto render 02_tidy_public.qmd`. A stage 2 document needs its stage 1 document to have run
 for the same flow. The restricted flow shows the public dataset beside its own tables, so render the public documents first.
 
 ## If something fails
 
 | You see | Likely cause | Do this |
 |---|---|---|
-| `quarto: command not found` | Quarto is not on the PATH | Reinstall Quarto with "add to PATH" and open a new terminal; `quarto --version` should print a version. |
-| `there is no package called ...` | An R package is missing | `quarto render` installs the missing packages; run it again |
+| `quarto: command not found` | Quarto is not on the PATH | Reinstall Quarto with "add to PATH" and open a new terminal. `quarto --version` should print a version. |
+| `there is no package called ...` | An R package is missing | `quarto render` installs the missing packages. Run it again. |
 | A file is "matched by no file rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
 | "no spec for the year in the file name" | A new school year | Copy last year's spec, `spec/README.md`, "Updating for a new school year". |
-| A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`; keep free disk space. |
-| "holds files this document did not write" | Something else is in `<EQAO_DATA>/<flow>/raw/` | Move it away; that folder is rebuilt from scratch every time. |
-| "There is no restricted dataset in ..." | The dictionary or an example cannot find the data | Is `EQAO_DATA` set (`Sys.getenv("EQAO_DATA")`), and did the build end OK? |
-| Anything else | | Keep the reports (the Build page and the four documents) and the terminal output, and send them with `Rscript -e "sessionInfo()"`. Do not send the data. |
+| A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`, so keep free disk space. |
+| "the student tables have no row for it ... so the build stops" | `data_raw/` holds the summary files of an assessment and school year, but not its student file (`_ISD_SQ_`) | Add that student file, or remove the summary files of that assessment and year. The build checks every published count against the students, so it needs both. |
+| "holds files this document did not write" | Something else is in `<EQAO_DATA>/<flow>/raw/` | Move it away. The build rebuilds that folder from scratch every time. |
+| "There is no restricted dataset in ..." | The dictionary or an example cannot find the data | Check that `EQAO_DATA` is set (`Sys.getenv("EQAO_DATA")`) and that the build ended OK. |
+| Anything else | | Send the reports (the Build page and the four documents), the terminal output and the result of `Rscript -e "sessionInfo()"`. Do not send the data. |
 
 ## Reading the data without the site
 
-One table: read `<table>.parquet` (arrow, pandas, DuckDB). Several, or the raw files too: open `eqao.duckdb` read-only and tell DuckDB where the dataset
-folder is. The views name their files relative to that folder (`<table>.parquet`, `raw/<file>.parquet`, never a full path, so the folder can be moved or sit under any user name), and DuckDB looks for them from the folder it was started in unless
-`file_search_path` says otherwise. The setting belongs to the connection and is not saved in the database, so set it every time you connect. In R:
+To read one table, open `<table>.parquet` (arrow, pandas, DuckDB). To read several tables, or the raw files too, open `eqao.duckdb` read-only and tell DuckDB where the dataset
+folder is. The views name their files relative to that folder (`<table>.parquet`, `raw/<file>.parquet`, never a full path), so you can move the folder or keep it under any user name.
+DuckDB looks for the files from the folder it was started in unless `file_search_path` says otherwise. The setting belongs to the connection and is not saved in the database, so set it every time you connect. In R:
 
 ```r
 con <- DBI::dbConnect(duckdb::duckdb(), "<the folder>/eqao.duckdb", read_only = TRUE)
@@ -56,7 +57,7 @@ con = duckdb.connect("<the folder>/eqao.duckdb", read_only=True)
 con.sql("SET file_search_path = '<the folder>'")
 ```
 
-A database file written by DuckDB 2.0 or newer cannot be opened by DuckDB 1.x (the reverse works), so open it with the version that built it or a newer one; the parquet files read in any version.
+DuckDB 1.x cannot open a database file written by DuckDB 2.0 or newer. The reverse works. Open the file with the version that built it or a newer one. The parquet files read in any version.
 
-The database holds no data: delete it and the parquet files are all there is (the macros are the one thing only the database has).
-The [examples](docs/examples.qmd) answer common questions with dplyr on DuckDB; the first ones show the same code on the parquet files with arrow.
+The database holds no data. If you delete it, the parquet files are all there is, except the macros, which only the database has.
+The [examples](docs/examples.qmd) answer common questions with dplyr on DuckDB. The first ones show the same code on the parquet files with arrow.

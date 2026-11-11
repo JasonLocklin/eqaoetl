@@ -2,11 +2,11 @@
 #| echo: true
 # `flow`: the flow stage 1 was run for, "restricted" or "public".
 # The dataset folder stage 1 (the raw document of this flow) wrote is `<EQAO_DATA>/<flow>`: `raw/` and `eqao.duckdb`. EQAO_DATA is an environment variable
-#   (Sys.getenv); when it is not set, the folder is data_clean/ beside this document. This document adds the tidy tables
+#   (Sys.getenv). When it is not set, the folder is data_clean/ beside this document. This document adds the tidy tables
 #   `<dataset folder>/<table>.parquet` and, in `eqao.duckdb`, a view of each in schema `main`.
 # `spec`: the same spec folder stage 1 used.
-# A restricted dataset shows a finished public dataset beside it, `<EQAO_DATA>/public`, when stage 2 has finished there (the tables
-#   `public_results`, `public_published_cells` and `public_source_files`, for comparing what the suppressed files show with the unsuppressed figures).
+# A restricted dataset shows a finished public dataset beside it, `<EQAO_DATA>/public`, when stage 2 has finished there.
+#   The tables are `public_results`, `public_published_cells` and `public_source_files`. Use them to compare what the suppressed files show with the unsuppressed figures.
 # Relative paths are relative to this document's folder.
 started <- Sys.time()
 flow <- params$flow
@@ -70,7 +70,7 @@ stopifnot(
 status <- readLines(status_file)
 if (status[1] != "OK") {
   stop(
-    "NOTHING WAS BUILT. Stage 1 ended with errors; fix them and render the stage 1 document again.",
+    "NOTHING WAS BUILT. Stage 1 ended with errors. Fix them and render the stage 1 document again.",
     call. = FALSE
   )
 }
@@ -81,9 +81,9 @@ sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
 sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 run("set file_search_path = ", sql_text(data_dir))
 run("set temp_directory = ", sql_text(file.path(data_dir, "_tmp")))
-run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT", "6GB"))) # DuckDB takes 80% of the memory by default and a large step then starves the machine; it spills to the temp_directory above
-run("set preserve_insertion_order = false") # no step depends on the order of rows; sorting is explicit where it matters
-# every problem found is a row here; the verdict at the end counts the errors, and nothing is written when there is one
+run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT", "6GB"))) # DuckDB takes 80% of the memory by default and a large step then starves the machine. It spills to the temp_directory above
+run("set preserve_insertion_order = false") # no step depends on the order of rows. Sorting is explicit where it matters
+# every problem found is a row here. The verdict at the end counts the errors, and nothing is written when there is one
 findings <- finding(character(), character(), character(), character())
 add_findings <- function(new) findings <<- bind_rows(findings, new)
 ```
@@ -336,8 +336,8 @@ tibble(
 ## 3. Names and values
 
 A cell that holds a code (`S`, `E`, `1`) shows the label the spec gives that code in that school year (`school`, `english`,
-`level_1`); a column with no label set keeps its text; an empty cell is `NA`; a code that means "no value" is `NA` with
-its reason kept (`no_value_reason`). A code its label set does not list is an error. Column names become the tidy names.
+`level_1`). A column with no label set keeps its text. An empty cell becomes `NA`. A code that means "no value" becomes `NA`, and the
+reason stays in `no_value_reason`. A code that its label set does not list is an error. Column names become the tidy names.
 
 ```{r names-and-values}
 labels <- tbl(con, "spec_labels") |> mutate(known = 1L)
@@ -482,9 +482,9 @@ labelled |>
 
 ## 4. Results
 
-The published numbers of the aggregate files. Each number is read as a number (`12`, `12.5`, `12%`), or as its reason
+This section reads the published numbers of the aggregate files. Each number is read as a number (`12`, `12.5`, `12%`), or as its reason
 when EQAO wrote a token in its place (`N/R` is `not_reported`, `N/D` is `no_data`, `<1%` is `below_one_percent`, `N/A` is
-`not_applicable`); anything else is an error. The same number published in several files is kept once and remembers every
+`not_applicable`). Anything else is an error. If several files publish the same number, the build keeps it once and remembers every
 file. The numbers of one cell (a count and a percent, or the statistics of the strands-and-skills files) become one row.
 
 ```{r results-numbers}
@@ -602,8 +602,8 @@ long <- numbers |>
     indicator = output_name,
     source_file = file_name,
     source_column = header,
-    # Grade 10 files have no OrgID. EQAO's OrgID of a school is its school mident, of a board its board mident, and of the province 0 (observed in
-    # the other assessments), so a missing one is filled the same way: one identity per organisation in every assessment.
+    # Grade 10 files have no OrgID. In the other assessments, EQAO's OrgID of a school is its school mident, of a board its board mident, and of the province 0 (observed).
+    # So the build fills a missing OrgID the same way. Each organisation then has one identity in every assessment.
     org_id = coalesce(
       org_id,
       case_when(
@@ -647,7 +647,7 @@ long |>
 
 ```{r results-collapse}
 #| eval: !expr has_results
-# The same number in several files: the copies must agree (value, reason, record status); the first file by name is kept and
+# The same number in several files: the copies must agree (value, reason, record status). The first file by name is kept and
 # every file and source column is remembered.
 KEY_STAT <- c(RESULTS_KEY, "stat")
 part <- str_c("partition by ", str_c(sql_name(KEY_STAT), collapse = ", "))
@@ -725,7 +725,7 @@ add_findings(
     "results",
     str_c(
       distinct_numbers |> filter(attributes_differ > 0L) |> count() |> pull(n),
-      " number(s) are described differently (name, order, rollup flag) in different files; the first file's description is kept"
+      " number(s) are described differently (name, order, rollup flag) in different files. The build keeps the first file's description"
     )
   ) |>
     filter(
@@ -870,13 +870,19 @@ add_findings(
 
 ## 5. Students
 
-The student-level files (restricted flow only). A student record is one row per test attempt, identified by the school year,
-assessment, product, release, student id, administration and grade (`attempt_id`). The records of the `isd` files are
-`students` (the counted attempt) and `student_other_attempts`, those of the cohort files `student_cohort_records`; `student_results` has one row per counted attempt, subject and
-result grade of the record's own grade (`student_prior_grade_results` the results a later file carries from an earlier grade,
-`student_cohort_results` those of the cohort files); `student_answers` one row per questionnaire item;
-`student_missing_reasons` one row per cell of a record that held a "no value" code, with the reason. The tables are made
-and split in section 7.
+This section covers the student-level files (restricted flow only). A student record is one row per test attempt. The school year,
+assessment, product, release, student id, administration and grade identify it (`attempt_id`). The tables are:
+
+* `students`: the counted attempt of each `isd` record.
+* `student_other_attempts`: the other attempts of the `isd` records.
+* `student_cohort_records`: the records of the cohort files.
+* `student_results`: one row per counted attempt, subject and result grade of the record's own grade.
+* `student_prior_grade_results`: the results a later file carries from an earlier grade.
+* `student_cohort_results`: the results of the cohort files.
+* `student_answers`: one row per questionnaire item.
+* `student_missing_reasons`: one row per cell of a record that held a "no value" code, with the reason.
+
+Section 7 makes and splits the tables.
 
 ```{r students}
 #| eval: !expr has_students
@@ -888,6 +894,20 @@ STUDENT_KEY_COLS <- c(
   "eqao_yearly_student_id",
   "administration",
   "grade"
+)
+administration_by_file <- cell_map |>
+  filter(tidy_table == "students") |>
+  distinct(file_name, school_year, file_id) |>
+  left_join(administration_in_specs(specs, spec_columns), by = c("school_year", "file_id"))
+stopifnot(
+  "a student file has no rule in its year's spec" = !anyNA(administration_by_file$in_file)
+)
+DBI::dbWriteTable(
+  con,
+  "administration_by_file",
+  as.data.frame(select(administration_by_file, file_name, in_file, in_assessment)),
+  temporary = TRUE,
+  overwrite = TRUE
 )
 lab <- tbl(con, "labelled_cells")
 student_rows <- lab |>
@@ -909,22 +929,21 @@ student_rows <- lab |>
   ) |>
   ungroup() |>
   inner_join(source_files, by = "file_name") |>
+  # Take an assessment for which some year's spec gives an Administration column, in a year whose file has none. There the value is not in the source (NA, reported below).
+  # Elsewhere `none` means the assessment has a single administration. The build decides this from the specs (R/students.R), so loading fewer years changes nothing.
+  inner_join(tbl(con, "administration_by_file"), by = "file_name") |>
   mutate(
     own_grade = grade,
-    across(c(eqao_yearly_student_id, grade), ~ coalesce(.x, "none")),
-    # an assessment some year's file gives an Administration for, in a year whose file has none: the value is not in the source (NA, reported below);
-    # elsewhere `none` means the assessment has a single administration
-    in_file = max(if_else(is.na(administration), 0L, 1L), na.rm = TRUE),
-    .by = file_name
+    across(c(eqao_yearly_student_id, grade), ~ coalesce(.x, "none"))
   ) |>
-  mutate(in_assessment = max(in_file, na.rm = TRUE), .by = c(assessment, product)) |>
   mutate(
     attempt_id = sql(
       "concat_ws('/', school_year, assessment, product, release, eqao_yearly_student_id, coalesce(administration, 'none'), grade)"
     ),
     administration = if_else(
       is.na(administration),
-      if_else(in_file == 0L & in_assessment == 1L, NA_character_, "none"),
+      # no column and other years have one: NA (not_in_source, below); no column in any year: `none`, a single administration; a blank cell of the column: NA, empty in the source
+      if_else(in_file == 1L | in_assessment == 1L, NA_character_, "none"),
       administration
     )
   ) |>
@@ -1026,10 +1045,21 @@ student_missing_reasons <- lab |>
     reason = no_value_reason
   ) |>
   distinct() |> # -1 repeats in each of the 2021-2022 yes/no IPRC columns that become one
+  without_filled_reasons(students, "delivery_mode") |> # a version named by the record fills the empty delivery mode (with_delivery_mode): no reason beside a value
+  with_iprc_reason(
+    students,
+    # the records whose file has an IPRC column: a student with no exceptionality is empty with `missing_unknown` in every year, as EQAO's code -1 says from 2022-23
+    lab |>
+      # a cell that holds a code: a blank cell was empty in the source and gets no reason
+      filter(tidy_table == "students", role == "student", output_name %in% !!c(names(IPRC_YES_NO), "iprc_exceptionality"), !is.na(code)) |>
+      distinct(file_name, row_id) |>
+      inner_join(student_rows |> select(file_name, row_id, attempt_id), by = c("file_name", "row_id"))
+  ) |>
   union_all(
     # the file has no Administration column although the assessment's other years do: the cell is empty because the source has none
     student_rows |>
       filter(is.na(administration)) |>
+      semi_join(tbl(con, "administration_by_file") |> filter(in_file == 0L), by = "file_name") |>
       transmute(school_year, attempt_id, column_name = "administration", reason = "not_in_source")
   ) |>
   compute(name = "student_missing_reasons_t", temporary = TRUE)
@@ -1100,8 +1130,8 @@ sr_indicators <- setdiff(sr_cols, sr_fixed) |>
   keep(\(x) !str_detect(x, "_order$|_na_reason$"))
 sr_with_order <- intersect(str_c(sr_indicators, "_order"), sr_cols)
 sr_with_reason <- intersect(str_c(sr_indicators, "_na_reason"), sr_cols)
-# the reason beside a value: the label of EQAO's code where it meant "no value", `empty` for an empty cell, `none` for a value,
-# `not_in_source` where the file has no such column
+# the reason beside a value. It is the label of EQAO's code where the code meant "no value", `empty` for an empty cell, `none` for a value,
+# and `not_in_source` where the file has no such column
 reason_beside <- function(indicator) {
   expr(case_when(
     sum(if_else(output_name == !!indicator, 1L, 0L), na.rm = TRUE) ==
@@ -1179,15 +1209,20 @@ published <- lab |>
   compute(name = "sr_published", temporary = TRUE)
 ```
 
-A result of one grade is stated by the file of the year it was written and again by each later file that carries it as a
-`Prior_` column. Every row of that result gets the best level the files state, so "student X's grade 6 reading level" has one
-answer: a missing level is filled from another file that states the same result (another school year's, or the same year's: a Grade 3
-student's own result for the empty `Prior_G3_` columns of the file), and where two files state different levels the newer file's wins (`level_source` says which happened). Students are matched on the OEN, subject, result grade and the
-school year the result was written (an inference: the file's year minus the record's grade less the carried grade). Only the
-level is back-filled.
+The file of the year a result was written states that result. Each later file that carries it as a
+`Prior_` column states it again. Every row of that result gets the best level the files state, so "student X's grade 6 reading level" has one
+answer. The build fills a missing level from another file that states the same result. That file can come from another school year, or from the same year (a Grade 3
+student's own result fills the empty `Prior_G3_` columns of the file). Where two files state different levels, the newer file wins, and `level_source` says which happened. The build matches students on the OEN, subject, result grade and the
+school year the result was written (an inference: the file's year minus the record's grade less the carried grade). It back-fills only the
+level.
 
 ```{r backfill}
 #| eval: !expr has_students
+# the level each own result states in its file, before the back-fill: the counting columns read it
+published |>
+  filter(is_prior_grade == 0L) |>
+  select(attempt_id, subject, result_grade, level, level_na_reason) |>
+  compute(name = "student_file_levels_t", temporary = TRUE)
 placed <- published |>
   left_join(students |> select(attempt_id, student_oen), by = "attempt_id") |>
   mutate(
@@ -1296,8 +1331,8 @@ student_results |>
 
 ## 6. The spec's own tables and the file list
 
-`source_files` has one row per file read; `source_dictionary` one row per source column the spec maps, with what it becomes
-and EQAO's wording; `label_codes` every code of every label set. They hold no data.
+`source_files` has one row per file read. `source_dictionary` has one row per source column the spec maps, with what it becomes
+and EQAO's wording. `label_codes` has every code of every label set. These tables hold no data.
 
 ```{r spec-own}
 years_read <- unique(files$school_year)
@@ -1360,7 +1395,7 @@ tibble(
 ## 7. Checks
 
 ```{r checks}
-# `published_cells` is every row; `results` the rows of the year's own file, without the columns that only tell the rows apart. The tables
+# `published_cells` is every row. `results` holds the rows of the year's own file, without the columns that only tell the rows apart. The tables
 # made from others (DERIVED_TABLES) read them by name.
 if (has_results) {
   published_cells <- compute(
@@ -1370,45 +1405,78 @@ if (has_results) {
   )
 }
 n_rows <- \(x) x |> count() |> pull(n)
-# The student-level files give seven tables, each of one thing and none repeating another. `students` has one row per student and test: the counted attempt of
-# the `isd` files; `student_results` one row per counted attempt and subject, with the attempt's details repeated so that a question about students and results
-# needs no join; `student_other_attempts` the attempts that do not count (a Grade 10 attempt EQAO's active_record does not mark, a second Grade 9 record), with
-# their results; `student_prior_grade_results` the results a later file carries from an earlier grade; `student_cohort_records` and `student_cohort_results` the
-# cohort files (`isd_cohort`: the same students again, with the level of the earlier grade beside the current one), so counting rows of `students` counts a record once per test, as EQAO's school and board figures do (a student with two included records, a Grade 9 winter and spring sitting or a move between schools, is counted twice, and the build reports how many).
+# The student-level files give seven tables. Each holds one kind of thing, and none repeats another. `students` has one row per student and test: the counted attempt of
+# the `isd` files. `student_results` has one row per counted attempt and subject, with the attempt's details repeated so that a question about students and results
+# needs no join. `student_other_attempts` holds the attempts that do not count (a Grade 10 attempt EQAO's active_record does not mark, a second Grade 9 record), with
+# their results. `student_prior_grade_results` holds the results a later file carries from an earlier grade. `student_cohort_records` and `student_cohort_results` hold the
+# cohort files (`isd_cohort`: the same students again, with the level of the earlier grade beside the current one).
+# So counting rows of `students` counts a record once per test, as EQAO's school and board figures do.
+# A student with two included records (a Grade 9 winter and spring sitting, or a move between schools) is counted twice. The build reports how many.
 if (has_students) {
   students_all <- tbl(con, "students_t")
+  # the 2021-22 yes/no IPRC columns folded into one: several yes in a record become multiple_exceptionalities (none in the real files checked)
+  folded <- iprc_folded_records(lab)
+  add_findings(finding(
+    rep("warning", folded > 0L),
+    rep("iprc_folded", folded > 0L),
+    "students",
+    str_c(folded, " record(s) have several yes among the 2021-2022 IPRC columns and are multiple_exceptionalities. iprc_gifted keeps the answer of its own column")
+  ))
+  # no reason beside a value: a row of student_missing_reasons names a column that is empty in that record
+  contradictions <- reason_contradictions(tbl(con, "student_missing_reasons_t"), students_all)
+  add_findings(finding(
+    rep("error", nrow(contradictions)),
+    rep("missing_reasons", nrow(contradictions)),
+    "student_missing_reasons",
+    str_c(contradictions$records, " record(s) give a reason for an empty `", contradictions$column_name, "` that holds a value")
+  ))
   student_results_all <- tbl(con, "student_results_t")
-  # the attempt that counts when a student wrote twice (Grade 10 fall and spring): EQAO's active_record says which. An empty active_record of a Grade 10
-  # attempt does not count (it is reported below), so a second attempt is never added silently. The other assessments follow the rule below.
-  # Grades 3, 6 and 9: a student with two records in a school year (a Grade 9 winter and spring record) counts once, the record whose results EQAO includes in the
-  # school's figures (SchoolInclude: every label that starts with `included`); if none is included, the first by administration. Every included record counts, so a student
-  # included at two schools (moved) is counted twice and reported below.
+  # The attempt that counts when a student wrote twice (Grade 10 fall and spring): EQAO's active_record says which. An empty active_record of a Grade 10
+  # attempt does not count (it is reported below), so the build never adds a second attempt silently. The other assessments follow the rule below.
+  # Grades 3, 6 and 9: a student with two records in a school year (a Grade 9 winter and spring record) counts once.
+  # The record that counts is the one whose results EQAO includes in the school's figures (SchoolInclude: every label that starts with `included`).
+  # If none is included, the record that counts is the one EQAO still registers (`excluded_not_fully_participating`).
+  # If that gives none either, it is the first sitting of the year by its position (a registered student is counted once in the registered figure).
+  # Every included record counts, so a student included at two schools (moved) is counted twice and reported below.
   school_included <- student_results_all |>
     filter(product == "isd", is_prior_grade == 0L) |>
     group_by(attempt_id) |>
-    summarise(school_included = max(sql("case when include_school like 'included%' then 1 else 0 end"), na.rm = TRUE))
+    summarise(
+      school_included = max(sql("case when include_school like 'included%' then 1 else 0 end"), na.rm = TRUE),
+      school_registered = max(sql("case when include_school like 'included%' or include_school = 'excluded_not_fully_participating' then 1 else 0 end"), na.rm = TRUE)
+    )
+  # the first sitting of the year by its position (R/students.R SITTING_ORDER), never by the text of `administration`, where spring sorts before winter
+  sitting_rank <- sitting_rank_sql()
   attempts_all <- students_all |>
     filter(product == "isd") |>
     left_join(school_included, by = "attempt_id") |>
     mutate(
-      is_counted_attempt = sql(
+      is_counted_attempt = sql(paste0(
         "case when assessment = 'G10' then (case when active_record like 'included%' then 1 else 0 end)
               when student_oen is null or coalesce(school_included, 0) = 1 then 1
-              when row_number() over (partition by school_year, assessment, grade, student_oen order by coalesce(school_included, 0) desc, administration, attempt_id) = 1 then 1
+              when row_number() over (partition by school_year, assessment, grade, student_oen order by coalesce(school_included, 0) desc, coalesce(school_registered, 0) desc, ", sitting_rank, ", attempt_id) = 1 then 1
               else 0 end"
-      )
+      ))
     ) |>
-    select(-school_included) |>
+    select(-school_included, -school_registered) |>
     compute(name = "attempts_t", temporary = TRUE)
-  # The flags a row counts by (R/students.R). The organisation flags of Grades 3 and 6 are on the overall row only: copy them to the student's other rows, then
-  # say for every row whether it is in a published figure. A row count before and after the copy shows that no row was added or lost.
+  # The flags a row counts by (R/students.R). The organisation flags of Grades 3 and 6 are on the overall row only.
+  # Copy them to the student's other rows, then say for every row whether it is in a published figure.
+  # A row count before and after the copy shows that no row was added or lost.
   rules <- registered_rules_from_specs(specs)
   own_results_read <- student_results_all |>
     filter(product == "isd", is_prior_grade == 0L) |>
     select(-is_prior_grade, -year_written)
+  # the counts read the level the file states, not the one the back-fill took from another file (the counts stay aligned with EQAO's)
   own_results <- own_results_read |>
+    left_join(
+      tbl(con, "student_file_levels_t") |> rename(own_level = level, own_level_na_reason = level_na_reason),
+      by = c("attempt_id", "subject", "result_grade"),
+      na_matches = "na"
+    ) |>
     with_org_flags() |>
-    count_flags(rules) |>
+    count_flags(rules, level = "own_level", level_na_reason = "own_level_na_reason") |>
+    select(-own_level, -own_level_na_reason) |>
     compute(name = "own_results_t", temporary = TRUE)
   rows_before_flags <- n_rows(own_results_read)
   rows_after_flags <- n_rows(own_results)
@@ -1549,7 +1617,7 @@ key_check <- function(name) {
   )
 }
 add_findings(map(names(tables), key_check) |> list_rbind())
-# where no outcome of a group is withheld, the outcomes of the levels tables add up to the students they are of (a warning until the real data shows which sums hold)
+# Where no outcome of a group is withheld, the outcomes of the levels tables add up to the students they are of. This is a warning until the real data shows which sums hold
 check_partition <- function(name) {
   off <- tables[[name]] |>
     group_by(across(all_of(setdiff(TABLE_KEYS[[name]], c("outcome", "to_outcome"))))) |>
@@ -1660,7 +1728,7 @@ if (has_results) {
       "schools",
       str_c(
         renamed,
-        " school(s) are spelled two ways in one school year; schools keeps the last in alphabetical order"
+        " school(s) are spelled two ways in one school year. schools keeps the last in alphabetical order"
       )
     ))
   }
@@ -1866,8 +1934,10 @@ if (has_students) {
     ))
   }
 }
-# the counting columns against EQAO's published counts, school by school (R/count_check.R): the build stops below 95% exact for an enforced figure
-# in an assessment and school year. The public flow has no student tables and skips it.
+# the counting columns against EQAO's published counts, school by school (R/count_check.R). The build stops in two cases.
+# One is below 95% exact for an enforced figure in an assessment and school year. The other is an enforced published figure with no rebuilt row.
+# The check lists every figure it does not compare, with its cause.
+# The public flow has no student tables and skips it.
 if (has_students && has_results) {
   counted <- count_check(tables)
   add_findings(counted$findings)
@@ -1914,10 +1984,13 @@ if (nrow(findings)) {
 #| results: asis
 #| eval: !expr has_students && has_results
 cat("\n\n**The counting columns against the published counts.** The share of schools where the student tables give exactly the count EQAO publishes (",
-    "unsuppressed release, where EQAO publishes a number). Enforced: fully participating, overall, every assessment and school year, and Grade 10 fall and spring ",
-    "from 2022-2023; the build stops below ", COUNT_CHECK_MIN_SHARE * 100, "%. Reported: registered (not counted in 2021-2022 and 2022-2023, Grade 9 2023-2024), ",
-    "and Grade 10 fall 2021-2022.\n\n", sep = "")
+    "unsuppressed release, where EQAO publishes a number). Enforced: fully participating and registered, overall, every assessment and school year where the ",
+    "counting columns can count them, and Grade 10 fall and spring from 2022-2023; the build stops below ", COUNT_CHECK_MIN_SHARE * 100, "%. Registered is not ",
+    "compared where its column is empty with a reason (2021-2022 and 2022-2023, Grade 9 2023-2024). Reported only: Grade 10 fall 2021-2022.\n\n", sep = "")
 print(kable(counted$summary |> mutate(share_exact = round(share_exact, 3), within_1 = round(within_1, 3))))
+cat("\n\n**Not compared** (", nrow(counted$skipped), "): no_published_row (EQAO publishes no school number for it), no_rebuilt_row (the student tables have no row ",
+    "for a published figure: an error where the figure is enforced), na_with_reason (the counting column is empty, and its na_reason column says why).\n\n", sep = "")
+if (nrow(counted$skipped)) print(kable(counted$skipped))
 cat("\n\n**Every school that differs** (", nrow(counted$differences), "): rebuilt is the count of the student tables, published EQAO's.\n\n", sep = "")
 print(kable(counted$differences |> select(school_year, assessment, eligibility, administration, school_mident, subject, figure, published, rebuilt, difference)))
 cat("\n\n")

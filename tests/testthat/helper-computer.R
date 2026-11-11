@@ -6,7 +6,7 @@ MIN_QUARTO <- "1.4"
 MIN_FREE_GB <- 5
 MIN_MEMORY_GB <- 8
 
-# Free disk space of the drive the folder is on, in GB; NA when it cannot be read.
+# Free disk space of the drive the folder is on, in GB. NA when it cannot be read.
 free_gb <- function() {
   tryCatch(
     if (.Platform$OS.type == "windows") {
@@ -29,7 +29,7 @@ free_gb <- function() {
   )
 }
 
-# Installed memory in GB; NA when it cannot be read.
+# Installed memory in GB. NA when it cannot be read.
 memory_gb <- function() {
   tryCatch(
     if (.Platform$OS.type == "windows") {
@@ -69,8 +69,8 @@ raw_files <- function() {
   paths[!basename(paths) %in% c("README.md", ".gitkeep")]
 }
 
-# The names of the EQAO files in data_raw/: loose CSVs and gzipped CSVs, and the members of ZIPs (one level; the raw build document
-# also opens a ZIP inside a ZIP).
+# The names of the EQAO files in data_raw/: loose CSVs and gzipped CSVs, and the members of ZIPs.
+# This looks one level into a ZIP. The raw build document also opens a ZIP inside a ZIP.
 raw_names <- function(paths) {
   loose <- paths[grepl("\\.csv(\\.gz)?$", paths, ignore.case = TRUE)]
   zips <- paths[grepl("\\.zip$", paths, ignore.case = TRUE)]

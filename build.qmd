@@ -11,16 +11,16 @@ source("R/build.R")
 verdicts <- build_verdicts()
 ```
 
-This page is the log of the build. `quarto render` in the project folder checks the computer, then renders four documents in this order, and then
-the rest of the site, which reads what they wrote. Each document ends with a **Verdict**; read the four reports as the audit of the run.
-Nothing is changed in the files EQAO sent, and nothing is written when a check fails.
+This page is the log of the build. `quarto render` in the project folder checks the computer and renders four documents in the order below. Then it
+renders the rest of the site, which reads what the documents wrote. Each document ends with a Verdict. Read the four reports as the audit of the run.
+The build never changes the files EQAO sent, and it writes nothing when a check fails.
 
 | Step | Document | What it does |
 |:--|:--|:--|
-| 1 | [Public, stage 1](01_raw_public.qmd) | every suppressed CSV as a parquet file of the same cells, and a report of what was found |
-| 2 | [Public, stage 2](02_tidy_public.qmd) | names and values made readable, the tidy tables, the checks, the database |
-| 3 | [Restricted, stage 1](01_raw_restricted.qmd) | the same for the unsuppressed files and the student-level files |
-| 4 | [Restricted, stage 2](02_tidy_restricted.qmd) | the same, and the public dataset shown beside it |
+| 1 | [Public, stage 1](01_raw_public.qmd) | Writes every suppressed CSV as a parquet file of the same cells, and reports what it found |
+| 2 | [Public, stage 2](02_tidy_public.qmd) | Makes names and values readable, writes the tidy tables, runs the checks and builds the database |
+| 3 | [Restricted, stage 1](01_raw_restricted.qmd) | Does the same for the unsuppressed files and the student-level files |
+| 4 | [Restricted, stage 2](02_tidy_restricted.qmd) | Does the same, and shows the public dataset beside it |
 
 ## Verdicts
 
@@ -52,22 +52,22 @@ if (build_ok(verdicts)) {
   )
 } else {
   cat(
-    "\n::: {.callout-important}\n## Not OK\nRead the report of each document that is not OK (the Verdict at its end lists the errors). Fix the cause, the spec or the file, and render again.\n:::\n"
+    "\n::: {.callout-important}\n## Not OK\nRead the report of each document that is not OK. The Verdict at its end lists the errors. Fix the cause (the spec or the file) and render again.\n:::\n"
   )
 }
 ```
 
 | Verdict | Meaning | What to do |
 |:--|:--|:--|
-| **OK** | No check found an error. | Read the warnings in the section above the Verdict: each says which file and what to look at. |
-| **ERRORS** | A check found something that makes the data untrustworthy. | The next stage refuses to start after stage 1 ERRORS, and nothing is written after a stage 2 ERRORS. Every error is listed in the report with its file and a message. |
+| **OK** | No check found an error. | Read the warnings in the section above the Verdict. Each says which file and what to look at. |
+| **ERRORS** | A check found something that makes the data untrustworthy. | After stage 1 ERRORS, the next stage refuses to start. After stage 2 ERRORS, nothing is written. The report lists every error with its file and a message. |
 | **NOT RUN** | The document did not reach its Verdict. | The render stopped with a message (`NOTHING WAS BUILT ...`) that says what to do. |
 
 The findings of each document are also stored in `<EQAO_DATA>/<flow>/raw/_findings.parquet` and `<EQAO_DATA>/<flow>/_findings.parquet`.
 
 ## Checks that ran first
 
-Before any document starts, the render runs these checks of the computer and of the file names in `data_raw/`; a failed check stops the build with a message that says what to fix.
+Before any document starts, the render runs these checks of the computer and of the file names in `data_raw/`. A failed check stops the build with a message that says what to fix.
 
 ```{r}
 #| label: checks

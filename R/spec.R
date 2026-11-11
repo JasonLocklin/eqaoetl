@@ -37,8 +37,8 @@ TIDY_KEYS <- c(
   "analysis_tables"
 )
 
-# Path of one spec file -> the spec as a nested list: the year's own keys plus those of tidy.yaml, which sits in the same
-# folder (`tidy`: another path). Stops when a key is absent, and when a year's spec repeats a
+# Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml, which sits in the same
+# folder (`tidy` gives another path). The function stops when a key is absent. It also stops when a year's spec repeats a
 # key of tidy.yaml (one fact, one home). Without a tidy.yaml the spec must carry all keys itself.
 read_spec <- function(path, tidy = file.path(dirname(path), "tidy.yaml")) {
   spec <- read_yaml(path)
@@ -85,8 +85,8 @@ read_spec <- function(path, tidy = file.path(dirname(path), "tidy.yaml")) {
 # The output name of such an entry.
 output_name <- function(def) if (is.list(def)) def$name else def
 
-# EQAO's CamelCase stem of a question or measure as a snake_case indicator name: a word starts at each capital that follows a lower-case letter
-# or digit, and after an acronym; underscores stay; the questionnaire's `SQRespondents_<theme>` becomes `respondents_<theme>`.
+# EQAO's CamelCase stem of a question or measure as a snake_case indicator name.
+# A word starts at each capital that follows a lower-case letter or digit, and after an acronym. Underscores stay. The questionnaire's `SQRespondents_<theme>` becomes `respondents_<theme>`.
 # ("Interest_MathFavourite" -> "interest_math_favourite", "SQRespondents_ConfidenceMath" -> "respondents_confidence_math").
 indicator_name <- function(stem) {
   stem |>
@@ -101,7 +101,7 @@ def_field <- function(def, field) {
   if (is.list(def)) def[[field]] %||% NA_character_ else NA_character_
 }
 
-# The file rule with this id (its pattern, assessment and product); NULL when the spec has none.
+# The file rule with this id (its pattern, assessment and product). NULL when the spec has none.
 file_rule <- function(spec, file_id) {
   spec$files |>
     keep(\(rule) rule$id == file_id) |>
@@ -128,7 +128,7 @@ file_regex <- function(rule, spec) {
 }
 
 # What each capture group of `pattern` matched in one file name, named by group name (NA for an unnamed group).
-# stringr returns groups by position only, so the names are read off the pattern.
+# stringr returns groups by position only, so the function reads the names off the pattern.
 named_groups <- function(file_name, pattern) {
   group_names <- str_match_all(pattern, "(?<!\\\\)\\((?:\\?<(\\w+)>|(?!\\?))")[[
     1
@@ -153,7 +153,7 @@ embargoed_of <- function(file_name, pattern) {
   "embargo" %in% names(groups) && !is.na(groups[["embargo"]])
 }
 
-# One row per (file name, file rule) match. A file with no row is unmatched; a file with two rows is ambiguous.
+# One row per (file name, file rule) match. A file with no row is unmatched. A file with two rows is ambiguous.
 match_files <- function(file_names, spec) {
   crossing(file_name = unname(file_names), rule = spec$files) |>
     mutate(
@@ -199,7 +199,7 @@ ambiguous_files <- function(file_names, spec) {
 # One column name per row of `grid`, from a template such as `{stat}{variable}[_{subgroup}]`: each {field} is
 # replaced by that row's value. A [ ] part is optional: it is left out in the rows where a field inside it is NA.
 fill_template_rows <- function(template, grid) {
-  optional <- str_match_all(template, "\\[([^\\]]*)\\]")[[1]] # column 1: with brackets; column 2: the inside
+  optional <- str_match_all(template, "\\[([^\\]]*)\\]")[[1]] # column 1: with brackets. Column 2: the inside
   with_optional <- reduce(
     seq_len(nrow(optional)),
     .init = rep(template, nrow(grid)),
@@ -222,9 +222,9 @@ fill_template_rows <- function(template, grid) {
 # category, subject, subgroup, window and statistic. `template`: the file block's, used unless the family has its own.
 expand_family <- function(family, template, spec) {
   template <- family$template %||% template
-  # `variable` is a list of source names (the indicator is indicator_name() of each), or a map from source name to indicator, or a list
-  # that mixes the two: a bare name, or an item {name: indicator} where EQAO's spelling must not decide the indicator. In a map the
-  # indicator may be {name, subject} when the subject belongs to the variable (OverallM: {name: overall_achievement, subject: Math}).
+  # `variable` takes one of three forms. It can be a list of source names (the indicator is indicator_name() of each).
+  # It can be a map from source name to indicator. It can also be a list that mixes the two: a bare name, or an item {name: indicator} where EQAO's spelling must not decide the indicator.
+  # In a map the indicator may be {name, subject} when the subject belongs to the variable (OverallM: {name: overall_achievement, subject: Math}).
   variables <- family$variable
   items <- if (!is.null(names(variables))) {
     imap(variables, \(def, stem) list(stem = stem, def = def))
@@ -272,7 +272,7 @@ expand_family <- function(family, template, spec) {
 }
 
 # The `students` columns of a student-level file block `d`: one row per source column the block lists under
-# `students`. Each is described once in `student_fields`; the block's own entry wins over the spec's shared one.
+# `students`. Each is described once in `student_fields`. The block's own entry wins over the spec's shared one.
 expand_students <- function(spec, d) {
   shared <- spec$student_fields[setdiff(
     names(spec$student_fields),
@@ -332,9 +332,9 @@ expand_columns <- function(spec, file_id) {
   .expanded[[key]]
 }
 
-# The codes of label set `set` that mean "no value" in the student tables: the cell becomes NA and the code's label
-# is kept as the reason. They are the codes whose label is listed in the spec's `no_value_labels` (it means "no
-# value" in every set) plus the codes listed for this set in `no_value_tokens` (the non-level codes of a level).
+# The codes of label set `set` that mean "no value" in the student tables. The cell becomes NA and the code's label
+# is kept as the reason. These codes are of two kinds. The first kind has a label listed in the spec's `no_value_labels` (it means "no
+# value" in every set). The second kind is listed for this set in `no_value_tokens` (the non-level codes of a level).
 no_value_tokens <- function(spec, set) {
   if (is.na(set)) {
     return(character())
@@ -344,8 +344,8 @@ no_value_tokens <- function(spec, set) {
   unique(c(by_label, as.character(unlist(spec$no_value_tokens[[set]]))))
 }
 
-# The id columns of one file (source name -> output name or {name, labels}): the spec's shared ones plus those
-# the file's own block adds (Grade in the G3/G6 files); the block's entry wins. `absent_id_columns` of the
+# The id columns of one file (source name -> output name or {name, labels}). They are the spec's shared ones plus those
+# the file's own block adds (Grade in the G3/G6 files). The block's entry wins. `absent_id_columns` of the
 # block lists the shared ones this file does not have.
 file_id_columns <- function(spec, file_id) {
   d <- spec$columns[[file_id]]
@@ -387,7 +387,7 @@ absent_columns <- function(header, spec, file_id) {
 # ---- duplicate columns in one header -----------------------------------------------------------
 
 # Some files repeat a column. A file block declares each repeat as
-# `duplicate_columns: {<extra header name>: <keeper header name>}`; where the two names are equal the
+# `duplicate_columns: {<extra header name>: <keeper header name>}`, where the two names are equal the
 # extra is the second occurrence. Returns one row per extra with its position in the header and its keeper's.
 # Stops on a repeated name (compared without regard to case) that the block does not declare, and on a
 # declaration the header does not show.
@@ -431,9 +431,9 @@ duplicate_plan <- function(header, spec, file_id) {
   plan
 }
 
-# `columns`: the file's cells as a list of character vectors in header order, named by the header; `plan`: from
+# `columns`: the file's cells as a list of character vectors in header order, named by the header. `plan`: from
 # duplicate_plan(). Returns the list without the extras whose contents equal their keeper's. An extra that
-# differs is kept under the name `<name>_dup`, with a warning, so both can be compared; the spec does not map
+# differs is kept under the name `<name>_dup`, with a warning, so both can be compared. The spec does not map
 # that name, so the unmatched-column check then stops the document until the analyst decides what it is.
 resolve_duplicate_columns <- function(columns, plan) {
   same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) {

@@ -63,8 +63,8 @@ eqao_connect <- function(flow = "restricted", root = eqao_root()) {
   con
 }
 
-# DuckDB's name of a column type as the one letter readr and vroom use in `col_types`: c character, i integer, d double,
-# l logical, D date, t time, T date-time. A type with no such letter (a list, a decimal with a scale) keeps its DuckDB name.
+# DuckDB's name of a column type as the one letter that readr and vroom use in `col_types`.
+# The letters are c character, i integer, d double, l logical, D date, t time, T date-time. A type with no such letter (a list, a decimal with a scale) keeps its DuckDB name.
 type_letter <- function(type) {
   letters <- c(
     VARCHAR = "c",
@@ -87,10 +87,10 @@ type_letter <- function(type) {
   ifelse(is.na(found), type, found)
 }
 
-# The dictionary of one flow as nested lists. dict$results is the list of the columns of `results` (names(dict$results) are
-# their names, in table order), and dict$results$percent is the description of that column. The description carries its
-# type letter, attr(dict$results$percent, "type"), and the table's own description is attr(dict$results, "description").
-# Macros are not: they are not tables with columns.
+# The dictionary of one flow as nested lists. dict$results is the list of the columns of `results`.
+# names(dict$results) are their names, in table order. dict$results$percent is the description of that column.
+# The description carries its type letter, attr(dict$results$percent, "type"). The table's own description is attr(dict$results, "description").
+# Macros are not in the lists, because they are not tables with columns.
 eqao_dictionary <- function(flow = "restricted", root = eqao_root()) {
   dictionary <- arrow::read_parquet(file.path(
     eqao_dir(flow, root),

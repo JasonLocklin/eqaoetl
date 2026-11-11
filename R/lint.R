@@ -1,5 +1,5 @@
 # Spec linter: checks that a year's spec is complete and consistent before any data is read. Every check
-# returns its findings as a tibble (severity, check, where, message); spec/lint_spec.R prints them.
+# returns its findings as a tibble (severity, check, where, message). spec/lint_spec.R prints them.
 #   severity "error"  the spec cannot be trusted (the script exits with status 1)
 #   severity "note"   information for the analyst (differences from the previous year)
 # Needs REQUIRED_KEYS, file_regex(), expand_columns(), file_id_columns(), no_value_tokens(), output_name() and
@@ -129,14 +129,14 @@ print_findings <- function(findings, widths = c(7, 11, 30)) {
   )
 }
 
-# Run `code`; an error becomes a finding instead of stopping the linter.
+# Run `code`. An error becomes a finding instead of stopping the linter.
 guard <- function(check, where, code) {
   tryCatch(code, error = \(e) {
     finding("error", check, where, conditionMessage(e))
   })
 }
 
-# Lint the spec file at `path` (read together with tidy.yaml, as the documents read it); with `previous_path`, also note the
+# Lint the spec file at `path` (read together with tidy.yaml, as the documents read it), with `previous_path`, also note the
 # differences from that year's spec. A YAML error, or a key given both in the year's spec and in tidy.yaml, is a
 # finding, not a crash.
 lint_file <- function(path, previous_path = NULL) {

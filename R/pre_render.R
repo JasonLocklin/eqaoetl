@@ -1,5 +1,5 @@
-# Runs before the site is rendered (_quarto.yml, project: pre-render), and only for the whole site, not for one document:
-# installs the R packages that are missing, then runs the checks of tests/testthat/ (the computer, then the names in data_raw/).
+# Runs before the site is rendered (_quarto.yml, project: pre-render). It runs for the whole site only, not for one document.
+# It installs the R packages that are missing. Then it runs the checks of tests/testthat/ (the computer, then the names in data_raw/).
 # A failed check stops the render with a message that says what to fix, before any document starts.
 
 if (nzchar(Sys.getenv("QUARTO_PROJECT_RENDER_ALL"))) {

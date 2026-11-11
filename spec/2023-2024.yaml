@@ -2,14 +2,16 @@
 # Copy forward each year and edit only what EQAO changed.
 school_year: 2023-2024
 file_year: 2024                      # the spring year in file names
-registered_count_rule:               # assessments whose registered count the student files cannot rebuild in this year: the organisation flag has no single rule for them (inferred from the real files: Grade 9 registered equals all records to 2023-2024 and the records not excluded from 2024-2025)
+# registered_count_rule: assessments whose registered count the student files cannot rebuild in this year. The organisation flag has no single rule for them.
+# Inferred from the real files: Grade 9 registered equals all records to 2023-2024, and the records not excluded from 2024-2025.
+registered_count_rule:
   G9: no_rule
 
 # ---- files -------------------------------------------------------------------------------------
 # {file_year} and {release} are filled in by the pipeline. Every input file must match one rule.
 fragments:
   release: '(?<org>[BP])(?<suppression>[01])E(?<board>\d{5})?'
-  embargo: '(?<embargo>_Embargoed)?'      # board B0 files only; an embargoed file is used only if no final exists
+  embargo: '(?<embargo>_Embargoed)?'      # board B0 files only. An embargoed file is used only if no final exists
 files:
   - {id: g3_main_1, pattern: '^G3_{file_year}_{release}{embargo}_1\.csv$',   assessment: G3, product: achievement}
   - {id: g3_main_2, pattern: '^G3_{file_year}_{release}{embargo}_2\.csv$',   assessment: G3, product: achievement}
@@ -104,7 +106,7 @@ id_columns:
   OrgID:           org_id
   OrgType:         {name: org_level, labels: org_level}
   Language:        {name: language, labels: language}
-  ApplySuppression: ~                # dropped: a release marker; a check compares it with B/P0/1 in the file name
+  ApplySuppression: ~                # dropped: a release marker. A check compares it with B/P0/1 in the file name
   BoardMident:     board_mident
   BoardName:       board_name
   SchoolMident:    school_mident
@@ -146,7 +148,7 @@ student_fields:
   AccBreaks: {name: acc_breaks, labels: yes_no_unknown}
   SpecProvBreaks: {name: spec_prov_breaks, labels: yes_no_unknown}
   SchoolID: school_id                # not in EQAO's definitions (G10 ISD only, observed: 6-character text)
-  IndigenousType: indigenous_type    # not in EQAO's definitions; 3 distinct one-digit codes observed in G10 ISD, so it cannot be labelled yet
+  IndigenousType: indigenous_type    # not in EQAO's definitions. 3 distinct one-digit codes observed in G10 ISD, so it cannot be labelled yet
   AccSign: {name: acc_sign, labels: yes_no_unknown}
   AccAssistiveTech: {name: acc_assistive_tech, labels: acc_assistive_tech}
   AccScribing: {name: acc_scribing, labels: yes_no_unknown}
@@ -206,8 +208,8 @@ no_value_tokens: {isd_level: [W, P], level_g36: [A, W, 'W or/ou R', Q, X, NFP]} 
 
 label_sets:                          # source token -> readable label. Quote Yes/No: bare they are YAML booleans.
   org_level:         {P: province, B: board, S: school}
-  language:          {en: english, fr: french}   # the real Lang/Language of every aggregate file is two characters with one value (observed in the real files); en as EQAO defines it; French (fr) is accepted so the key can hold both languages
-  funding_type:      {'1': public, '2': private, '3': provincial_school, '4': other, '1 & 3': public_and_provincial_school}   # EQAO-stated codes (FundingType definition); '1 & 3' is the province's row in the open data (inferred)
+  language:          {en: english, fr: french}   # the real Lang/Language of every aggregate file is two characters with one value (observed in the real files). En as EQAO defines it. French (fr) is accepted so the key can hold both languages
+  funding_type:      {'1': public, '2': private, '3': provincial_school, '4': other, '1 & 3': public_and_provincial_school}   # EQAO-stated codes (FundingType definition). '1 & 3' is the province's row in the open data (inferred)
   record_status:     {'0': results_provided, '1': withheld_for_privacy, '3': did_not_participate}   # EQAO-stated, G9 PBS SQ definition
   achievement_level: {L4: level_4, L3: level_3, L2: level_2, L1: level_1, NE1: below_level_1, L34: level_3_or_4, B34: below_level_3, Part: with_achievement_level}   # B34: below the provincial standard (EQAO, G9 cohort definitions)
   yes_no:            {'Yes': 'yes', 'No': 'no', NoData: no_data}
@@ -219,8 +221,8 @@ label_sets:                          # source token -> readable label. Quote Yes
   agreement:         {'1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree, '9': response_missing}
   agreement_3pt:     {'1': disagree, '2': not_sure, '3': agree, '9': response_missing}   # G3/G6 questionnaire
   frequency_3pt:     {'1': almost_never, '2': sometimes, '3': most_of_the_time, '9': response_missing}
-  eligibility:       {'1': first_time_eligible, '2': previously_eligible}   # EQAO-stated (G10 definitions); the file name also says FTE or PE
-  administration:    {Fall: fall, Winter: winter, Spring: spring, Overall: overall, overall: overall}   # Winter: G9 and G6 ISD (EQAO-stated); lower-case overall in the G10 _SQ files (observed in the real files, EQAO writes Overall)
+  eligibility:       {'1': first_time_eligible, '2': previously_eligible}   # EQAO-stated (G10 definitions). The file name also says FTE or PE
+  administration:    {Fall: fall, Winter: winter, Spring: spring, Overall: overall, overall: overall}   # Winter: G9 and G6 ISD (EQAO-stated). lower-case overall in the G10 _SQ files (observed in the real files, EQAO writes Overall)
   program_course:    {'1': academic, '2': applied, '3': locally_developed, '4': esl_eld, '5': other}   # P1-P5 subgroups use the same order
   likelihood:        {'1': definitely_not, '2': probably_not, '3': unsure, '4': probably_yes, '5': definitely_yes}                       # TQ/PQ
   extent:            {'1': not_at_all, '2': very_little, '3': somewhat, '4': quite_a_bit, '5': a_great_deal, NA: not_applicable}   # EQAO words the PD items "No, not at all" ... "Yes, but very little" ... "Yes, a great deal"
@@ -245,9 +247,9 @@ label_sets:                          # source token -> readable label. Quote Yes
   student_type:      {'-1': missing_unknown, '0': not_applicable, '1': home_schooled, '2': section_23, '3': adult, '4': mature, '5': e_learning, '6': independent_study, '7': independent_learning_centre}
   term_format:       {'-1': missing_unknown, '1': semestered, '2': full_year, '3': quadmestered, '4': octomestered, '5': other}
   acc_braille:       {'-1': missing_unknown, '0': 'no', '1': not_used, '2': not_used, '3': contracted, '4': uncontracted}   # 1, 2 are "n/a" in EQAO's English table
-  braille_version: {'-1': missing_unknown, '0': none, '1': not_used, '2': not_used, '3': contracted, '4': uncontracted}   # the accommodation table's 0 is no; none in every year
+  braille_version: {'-1': missing_unknown, '0': none, '1': not_used, '2': not_used, '3': contracted, '4': uncontracted}   # the accommodation table's 0 is no. None in every year
   acc_assistive_tech: {'-1': missing_unknown, '0': 'no', '1': other_tool, '2': read_and_write_chrome_extension}
-  isd_level:         {'-9': missing_unknown, '0': below_level_1, '1': level_1, '2': level_2, '3': level_3, '4': level_4, W: withheld, P: pended}   # 2023-2024 G9 table says W (Withheld); 2024-2025 says W/R
+  isd_level:         {'-9': missing_unknown, '0': below_level_1, '1': level_1, '2': level_2, '3': level_3, '4': level_4, W: withheld, P: pended}   # 2023-2024 G9 table says W (Withheld). 2024-2025 says W/R
   include:           {'0': excluded_not_eligible, '1': included, '2': included_as_no_data_case_2, '3': included_as_no_data_case_3, '4': included_as_no_data_case_4, '5': excluded_not_fully_participating}
   sq_include:        {'0': not_reported, '1': school, '2': board, '3': school_and_board, '4': provincial, '5': school_and_provincial, '6': board_and_provincial, '7': school_board_and_provincial}
   updated_pr:        {'-1': original_change_required_all_levels, '99': original_change_required_board_school_only, '0': original_no_change_required, '1': new_all_levels, '2': new_board_and_school, '3': new_school_only, '4': new_individual_only}
@@ -268,7 +270,7 @@ label_sets:                          # source token -> readable label. Quote Yes
   kindergarten:      {'-1': missing_unknown, '1': attended_full_day, '2': did_not_attend_full_day}
   early_language_learner: {'0': not_early_language_learner, '1': early_language_learner}
   level_of_study_language: {'-1': missing_unknown, '0': not_applicable, '1': academic, '2': applied, '3': locally_developed, '4': esl_eld, '5': other}
-  first_time_eligible_year: {'-1': missing_unknown, '0': not_applicable, '19': '2019-2020 or earlier', '20': 2020-2021, '21': 2021-2022, '22': 2022-2023}   # EQAO's 2023-2024 table stops at 22 (2022-2023); a 23 would be likely, and unknown codes fail the run
+  first_time_eligible_year: {'-1': missing_unknown, '0': not_applicable, '19': '2019-2020 or earlier', '20': 2020-2021, '21': 2021-2022, '22': 2022-2023}   # EQAO's 2023-2024 table stops at 22 (2022-2023). A 23 would be likely, and unknown codes fail the run
   non_participation_status: {'-1': missing_unknown, '0': participating, '1': exempted, '2': deferred, '3': fulfilling_via_osslc, '4': fte_not_successful_fall_fulfilling_via_osslc}   # 4: EQAO's text is cut off (meaning inferred)
   isd_agreement_3pt: {'-9': missing_unknown, '0': response_missing, '1': disagree, '2': not_sure, '3': agree}
   isd_agreement_3pt_not_administered: {'-9': missing_unknown, '-7': not_administered, '0': response_missing, '1': disagree, '2': not_sure, '3': agree}
@@ -279,9 +281,9 @@ label_sets:                          # source token -> readable label. Quote Yes
 
 # ---- column families ---------------------------------------------------------------------------
 # A column name is: template filled from one row of a family's vocabularies. Each family is expanded
-# and matched against the header by exact equality; a column no family produces is an error.
+# and matched against the header by exact equality. A column no family produces is an error.
 #   variable: {SourceToken: output indicator}     category: [source tokens]     labels: a label_sets name
-#   stat defaults to [cnt, pct]; subgroup / window take the keys of the vocabularies above.
+#   stat defaults to [cnt, pct]. Subgroup / window take the keys of the vocabularies above.
 #   [ ] parts of a template are left out when that part is empty.
 columns:
   g3_main_1: &g36_main_1
@@ -3443,7 +3445,7 @@ columns:
         stat: [pct]
         subject: [M]
         subgroup: [F, M]
-  g6_sq_19_p0e: *g6_sq_18            # the province unsuppressed _19 file holds the _18 columns; the real _19 file has not been seen (ask EQAO)
+  g6_sq_19_p0e: *g6_sq_18            # the province unsuppressed _19 file holds the _18 columns. The real _19 file has not been seen (ask EQAO)
   g6_sq_20:
     id_columns: {Grade: grade}
     template: '{stat}{subject}_{variable}{category}[{subgroup}]'
@@ -4365,7 +4367,7 @@ columns:
           - LearningGaps_LearningPrograms
         category: ['1', '2', '3', '4', '5']
         labels: frequency_never_always
-  g9_isd:                            # one row per test attempt; students, student_results and student_answers tables
+  g9_isd:                            # one row per test attempt. students, student_results and student_answers tables
     id_columns: {Language: {name: language, labels: isd_language}}
     absent_id_columns: [OrgID, OrgType, ApplySuppression, FundingType, Suppressed]   # student-level files carry only the student and school identifiers
     template: '{variable}'
@@ -4373,7 +4375,7 @@ columns:
     families:
       - {table: student_results, stat: none, template: '{variable}', variable: {SchoolInclude: include_school, BoardInclude: include_board, ProvincialInclude: include_provincial}, labels: include, attributes: {subject: mathematics, result_grade: '9'}}
       - {table: student_results, stat: none, template: '{variable}', variable: {OverallOutcomeLevel: level}, labels: isd_level, attributes: {subject: mathematics, result_grade: '9'}}
-      - {table: student_results, stat: none, template: '{variable}', variable: {OverallDotScore: dot_score}, attributes: {subject: mathematics, result_grade: '9'}}   # ranges such as 2.1-2.9; -99 = not applicable, W/R = withheld
+      - {table: student_results, stat: none, template: '{variable}', variable: {OverallDotScore: dot_score}, attributes: {subject: mathematics, result_grade: '9'}}   # ranges such as 2.1-2.9. -99 = not applicable, W/R = withheld
       - {table: student_results, stat: none, template: '{variable}', variable: {SQInclude: include_sq}, labels: sq_include, attributes: {subject: mathematics, result_grade: '9'}}
       - {table: student_results, stat: none, template: '{variable}', variable: {UpdatedPR: updated_post_reporting}, labels: updated_pr, attributes: {subject: mathematics, result_grade: '9'}}
       - table: student_answers
@@ -5115,11 +5117,11 @@ columns:
 # Description per output column of the `results` table. Written once per column.
 
 # ---- EQAO's wording of each source column ----------------------------------------------------------------------
-# File rule id -> source column -> the definition in EQAO's data-file documentation for this school year (verbatim, whitespace
-# joined; several definitions of one name are joined by ' || '). A column EQAO does not define has no entry. Copying this spec to a
-# new year: replace the text where EQAO's new documentation words a column differently. Exceptions: a student-level column whose wording EQAO
-# gives only in a sister file of the same school year (same column, same meaning) carries that wording; IndigenousType and SchoolID, which no
-# EQAO document defines, carry a short name of ours ('Indigenous Identification', 'School Identifier').
+# File rule id -> source column -> the definition in EQAO's data-file documentation for this school year (verbatim, whitespace joined).
+# A ' || ' joins several definitions of one name. A column EQAO does not define has no entry. To copy this spec to a new year,
+# replace the text where EQAO's new documentation words a column differently. There are two exceptions. A student-level column whose
+# wording EQAO gives only in a sister file of the same school year (same column, same meaning) carries that wording. IndigenousType and SchoolID,
+# which no EQAO document defines, carry a short name of ours ('Indigenous Identification', 'School Identifier').
 source_text:
   g3_main_1:
     OrgID: 'Organization identifier'

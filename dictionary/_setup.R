@@ -29,7 +29,7 @@ built <- \(flow) {
   file.exists(status) && isTRUE(readLines(status, 1, warn = FALSE) == "OK")
 }
 
-# A pipe table; the dashes set the relative column widths. One line of text per cell.
+# A pipe table. The dashes set the relative column widths. One line of text per cell.
 md_table <- function(df, widths) {
   stopifnot("one width for each column" = length(widths) == ncol(df))
   table <- df |>
@@ -69,7 +69,7 @@ show_columns <- function(object, dictionary) {
         str_c(
           "Why `",
           str_remove(column_name, "_na_reason$"),
-          "` is empty; the reasons are those of `",
+          "` is empty. The reasons are those of `",
           same_as,
           "`."
         ),
@@ -184,7 +184,7 @@ show_levels <- function(con, table, dictionary, skip = character()) {
   invisible()
 }
 
-# `published_cells`: what the wide column headers of EQAO's files became. The indicator says what is counted, the category splits it; a filter picks
+# `published_cells`: what the wide column headers of EQAO's files became. The indicator says what is counted, the category splits it. A filter picks
 # an indicator, then one of its categories.
 show_indicators <- function(con) {
   rows <- dplyr::tbl(con, "published_cells") |>
