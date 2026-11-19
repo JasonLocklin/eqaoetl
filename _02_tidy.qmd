@@ -14,7 +14,7 @@ data_root <- Sys.getenv("EQAO_DATA")
 if (!nzchar(data_root)) {
   data_root <- "data_clean"
 }
-data_dir <- normalizePath(file.path(data_root, flow))
+data_dir <- normalizePath(file.path(data_root, flow), winslash = "/")
 # a run that stops early must not leave the verdict of an earlier run behind
 unlink(file.path(data_dir, c("_status.txt", "_findings.parquet")))
 spec_dir <- params$spec
@@ -23,7 +23,7 @@ if (
   flow == "restricted" &&
     file.exists(file.path(data_root, "public", "_status.txt"))
 ) {
-  public_dir <- normalizePath(file.path(data_root, "public"))
+  public_dir <- normalizePath(file.path(data_root, "public"), winslash = "/")
 }
 ```
 
@@ -50,7 +50,7 @@ suppressPackageStartupMessages({
 })
 options(dplyr.summarise.inform = FALSE)
 # The spec reader and the descriptions of the tidy tables (R/). The data itself is tidied below, in DuckDB, with dbplyr.
-for (f in c("spec", "files", "tables", "lint", "catalog", "analysis", "accounting", "students", "count_check")) {
+for (f in c("spec", "files", "tables", "lint", "catalog", "analysis", "accounting", "students", "count_check", "sums")) {
   source(file.path("R", str_c(f, ".R")))
 }
 specs <- map(
@@ -81,7 +81,8 @@ sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
 sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 run("set file_search_path = ", sql_text(data_dir))
 run("set temp_directory = ", sql_text(file.path(data_dir, "_tmp")))
-run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT", "6GB"))) # DuckDB takes 80% of the memory by default and a large step then starves the machine. It spills to the temp_directory above
+# DuckDB may use 80% of the memory by default (the fastest build). EQAO_MEMORY_LIMIT (for example 6GB) caps it on a computer the build would starve; it then spills to the temp_directory above
+if (nzchar(Sys.getenv("EQAO_MEMORY_LIMIT"))) run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT")))
 run("set preserve_insertion_order = false") # no step depends on the order of rows. Sorting is explicit where it matters
 # every problem found is a row here. The verdict at the end counts the errors, and nothing is written when there is one
 findings <- finding(character(), character(), character(), character())
@@ -795,19 +796,34 @@ reason_exprs <- map(set_names(VALUES, str_c(VALUES, "_na_reason")), \(v) {
 column_exprs <- map(set_names(VALUES, str_c(".cols_", VALUES)), \(v) {
   expr(max(if_else(stat == !!v, columns_text, NA_character_), na.rm = TRUE))
 })
-cells_wide <- distinct_numbers |>
-  group_by(across(all_of(RESULTS_KEY))) |>
-  summarise(
-    !!!map(set_names(ATTRIBUTES), \(a) expr(min(!!sym(a), na.rm = TRUE))),
-    !!!value_exprs,
-    !!!reason_exprs,
-    !!!column_exprs,
-    .files = sql(
-      "list_sort(list_distinct(flatten(list(string_split(files_text, '|')))))"
-    )
-  ) |>
-  ungroup() |>
-  compute(name = "cells_wide", temporary = TRUE)
+# One school year at a time: the school year is part of the key, so the rows are the same, and DuckDB holds one year's groups in memory (and on disk)
+# instead of all of them (a computer with little memory or disk has to be able to build this)
+wide_one_year <- \(year) {
+  distinct_numbers |>
+    filter(school_year == !!year) |>
+    group_by(across(all_of(RESULTS_KEY))) |>
+    summarise(
+      !!!map(set_names(ATTRIBUTES), \(a) expr(min(!!sym(a), na.rm = TRUE))),
+      !!!value_exprs,
+      !!!reason_exprs,
+      !!!column_exprs,
+      .files = sql(
+        "list_sort(list_distinct(flatten(list(string_split(files_text, '|')))))"
+      )
+    ) |>
+    ungroup()
+}
+years <- distinct_numbers |> distinct(school_year) |> pull(school_year) |> sort()
+run("drop table if exists cells_wide")
+for (i in seq_along(years)) {
+  one_year <- wide_one_year(years[[i]])
+  if (i == 1L) {
+    compute(one_year, name = "cells_wide", temporary = TRUE)
+  } else {
+    run("insert into cells_wide ", dbplyr::sql_render(one_year))
+  }
+}
+cells_wide <- tbl(con, "cells_wide")
 
 results_all <- cells_wide |>
   mutate(
@@ -1617,28 +1633,9 @@ key_check <- function(name) {
   )
 }
 add_findings(map(names(tables), key_check) |> list_rbind())
-# Where no outcome of a group is withheld, the outcomes of the levels tables add up to the students they are of. This is a warning until the real data shows which sums hold
-check_partition <- function(name) {
-  off <- tables[[name]] |>
-    group_by(across(all_of(setdiff(TABLE_KEYS[[name]], c("outcome", "to_outcome"))))) |>
-    summarise(
-      shown = sum(count, na.rm = TRUE),
-      withheld = sum(if_else(is.na(count), 1L, 0L), na.rm = TRUE),
-      base = max(fully_participating_count, na.rm = TRUE),
-      .groups = "drop"
-    ) |>
-    filter(withheld == 0L, !is.na(base), shown != base) |>
-    n_rows()
-  if (off) {
-    finding(
-      "warning",
-      "partition",
-      name,
-      str_c(off, " group(s) whose outcomes do not add up to fully_participating_count")
-    )
-  }
-}
-add_findings(map(intersect(c("levels", "levels_by_group"), names(tables)), check_partition) |> list_rbind())
+# the sums the published figures obey (R/sums.R): participation, levels, met standard, a board and its schools, the prior-year windows, cohort levels and transitions.
+# Each held on the real data, so a group that does not add up (where nothing in it is withheld) is an error
+add_findings(sum_checks(tables))
 # every published number is in the home column of an analysis table or in a named exclusion (R/accounting.R): nothing lost, nothing counted twice
 check_accounting <- function() {
   held <- \(sql_text) DBI::dbGetQuery(con, str_glue_data(build_names, sql_text))

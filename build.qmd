@@ -46,7 +46,7 @@ if (build_ok(verdicts)) {
     "\n**All four documents ended OK** in ",
     format(sum(verdicts$minutes)),
     " minutes. The datasets are in `",
-    normalizePath(eqao_data(), mustWork = FALSE),
+    normalizePath(eqao_data(), mustWork = FALSE, winslash = "/"),
     "`.\n",
     sep = ""
   )

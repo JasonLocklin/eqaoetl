@@ -7,14 +7,14 @@
 
 # The project folder: the nearest folder, from the working folder up, that holds _quarto.yml (the documents of dictionary/ and docs/ run one level below it).
 project_dir <- function() {
-  folder <- normalizePath(getwd())
+  folder <- normalizePath(getwd(), winslash = "/")
   for (up in 0:3) {
     if (file.exists(file.path(folder, "_quarto.yml"))) {
       return(folder)
     }
     folder <- dirname(folder)
   }
-  normalizePath(getwd())
+  normalizePath(getwd(), winslash = "/")
 }
 
 # The folder that holds the datasets of the flows: EQAO_DATA, else data_clean/ of the project. A relative path is relative to the
@@ -39,7 +39,7 @@ eqao_dir <- function(flow = "restricted", root = eqao_root()) {
       "There is no ",
       flow,
       " dataset in ",
-      normalizePath(folder, mustWork = FALSE),
+      normalizePath(folder, mustWork = FALSE, winslash = "/"),
       ". Is EQAO_DATA set (Sys.getenv(\"EQAO_DATA\"))? ",
       "Has the site been built (the Build page)?",
       call. = FALSE
@@ -50,7 +50,7 @@ eqao_dir <- function(flow = "restricted", root = eqao_root()) {
 
 # A read-only DuckDB connection to the dataset of one flow, with the tables pointed at their parquet files.
 eqao_connect <- function(flow = "restricted", root = eqao_root()) {
-  folder <- normalizePath(eqao_dir(flow, root))
+  folder <- normalizePath(eqao_dir(flow, root), winslash = "/")
   con <- DBI::dbConnect(
     duckdb::duckdb(),
     file.path(folder, "eqao.duckdb"),

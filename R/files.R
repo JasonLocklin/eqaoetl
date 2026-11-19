@@ -150,18 +150,34 @@ select_for_flow <- function(classified, flow) {
 
 # ---- reading -----------------------------------------------------------------------------------
 
+# The most bytes one file may hold: R holds a file's text as one string, and a string holds at most 2^31 - 1 bytes. EQAO's largest file so far
+# is about 6 MB (observed, 2026-11-18), so a larger file is more likely not an EQAO file than one that needs streaming.
+MAX_FILE_BYTES <- 2^31 - 1
+
 # The bytes of one .csv or .csv.gz file (gzfile() reads both). The only place bytes are read, so tests can watch it.
 # R's gzfile() hands back the part it could read of a truncated gzip file without a word. So for a gzip file, the function compares the size
-# its trailer records with the bytes read. A damaged file stops with its name.
-read_file_bytes <- function(path) {
+# its trailer records with the bytes read. A damaged file, or one larger than `max_bytes` (once unzipped), stops with its name.
+read_file_bytes <- function(path, max_bytes = MAX_FILE_BYTES) {
   con <- gzfile(path, "rb")
   on.exit(close(con))
   chunks <- list()
+  total <- 0
   withCallingHandlers(
     repeat {
-      bytes <- readBin(con, "raw", 64 * 1024^2)
+      bytes <- readBin(con, "raw", min(64 * 1024^2, max_bytes + 1))
       if (!length(bytes)) {
         break
+      }
+      total <- total + length(bytes)
+      if (total > max_bytes) {
+        stop(
+          "cannot read ",
+          basename(path),
+          ": it holds more than ",
+          format(max_bytes, big.mark = ",", scientific = FALSE),
+          " bytes, the most one text can hold in R; check that it is an EQAO CSV file",
+          call. = FALSE
+        )
       }
       chunks[[length(chunks) + 1]] <- bytes
     },
@@ -195,8 +211,17 @@ read_file_bytes <- function(path) {
 }
 
 # Bytes -> list(text, encoding). The encoding is found from the content, never assumed: a byte-order mark,
-# else valid UTF-8, else Windows-1252.
+# else valid UTF-8, else Windows-1252. A UTF-16 file (its byte-order mark, or the NUL bytes of its ASCII letters) stops with a message that says so:
+# EQAO writes none, and R cannot hold a NUL byte in a string.
 decode_text <- function(bytes) {
+  utf16 <- length(bytes) >= 2 &&
+    (all(bytes[1:2] == as.raw(c(0xff, 0xfe))) || all(bytes[1:2] == as.raw(c(0xfe, 0xff))))
+  if (utf16) {
+    stop("the file is UTF-16 (it starts with a UTF-16 byte-order mark): save it again as a UTF-8 CSV", call. = FALSE)
+  }
+  if (any(bytes == as.raw(0))) {
+    stop("the file holds NUL bytes, so it is UTF-16 or not a text file: save it again as a UTF-8 CSV", call. = FALSE)
+  }
   bom <- length(bytes) >= 3 && all(bytes[1:3] == as.raw(c(0xef, 0xbb, 0xbf)))
   if (bom) {
     bytes <- bytes[-(1:3)]

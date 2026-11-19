@@ -16,8 +16,8 @@ if (!nzchar(data_root)) {
 }
 data_dir <- file.path(data_root, flow)
 dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)
-data_dir <- normalizePath(data_dir)
-csv_dir <- normalizePath(params$csvs, mustWork = FALSE)
+data_dir <- normalizePath(data_dir, winslash = "/")
+csv_dir <- normalizePath(params$csvs, mustWork = FALSE, winslash = "/")
 spec_dir <- params$spec
 ```
 
@@ -105,10 +105,18 @@ walk_folder <- function(folder, source_of = identity) {
       inside <- file.path(scratch, digest::digest(p))
       dir.create(inside, showWarnings = FALSE)
       # the members are listed first, and those of the other flow are not extracted: a flow never opens the other flow's files
-      listing <- unzip(p, list = TRUE)
-      members <- listing$Name[
-        listing$Length > 0 & !str_detect(listing$Name, "/$")
-      ]
+      # an empty member is extracted like any other, so an empty CSV stops the run as a loose one does
+      listing <- tryCatch(unzip(p, list = TRUE), warning = \(w) w, error = \(e) e)
+      if (inherits(listing, "condition")) {
+        add_findings(finding(
+          "error",
+          "zip_unreadable",
+          source_of(p),
+          str_c("the ZIP file cannot be read (", conditionMessage(listing), "): download it again")
+        ))
+        return(NULL)
+      }
+      members <- listing$Name[!str_detect(listing$Name, "/$")]
       names_of <- str_remove(basename(members), "(?i)\\.gz$")
       wanted <- members[
         !(is_data(members) & other_flow_names(names_of, specs, flow))
@@ -160,32 +168,55 @@ csvs <- found |> filter(is_csv)
 
 ```{r copies}
 # A name found more than once must hold the same bytes every time. A different content under one name stops that name.
+# Names that differ only by case are one name: Windows and macOS cannot keep them apart in one folder, and the views of the database ignore case.
+# The name kept is the first spelling in code-point order (capitals first), so it is the same on every system.
 # The files of the other flow are found by name and are not opened: they have no hash.
-copies <- csvs |>
+# A file that cannot be read (a truncated or damaged gzip file) is an error that names it, and is not read further.
+hash_file <- \(p) {
+  tryCatch(
+    digest::digest(read_file_bytes(p), algo = "sha256", serialize = FALSE),
+    error = \(e) structure(NA_character_, problem = conditionMessage(e))
+  )
+}
+hashed <- csvs |>
   mutate(
     other_flow = other_flow_names(file_name, specs, flow),
-    sha256 = map2_chr(path, other_flow, \(p, other) {
-      if (other) {
-        NA_character_
-      } else {
-        digest::digest(read_file_bytes(p), algo = "sha256", serialize = FALSE)
-      }
-    })
-  ) |>
+    hash = map2(path, other_flow, \(p, other) if (other) NA_character_ else hash_file(p)),
+    sha256 = map_chr(hash, \(h) as.character(h)),
+    unreadable = map_chr(hash, \(h) attr(h, "problem") %||% NA_character_)
+  )
+unreadable <- filter(hashed, !is.na(unreadable))
+add_findings(finding(
+  rep("error", nrow(unreadable)),
+  rep("file_unreadable", nrow(unreadable)),
+  unreadable$source,
+  unreadable$unreadable
+))
+copies <- hashed |>
+  filter(is.na(unreadable)) |>
+  mutate(key = str_to_lower(file_name)) |>
   summarise(
+    spelt = sort(unique(file_name), method = "radix")[1],
+    spellings = n_distinct(file_name),
     instances = n(),
     contents = n_distinct(sha256, na.rm = TRUE),
     sha256 = first(sha256),
     path = first(path),
     sources = str_c(source, collapse = "; "),
-    .by = file_name
-  )
+    .by = key
+  ) |>
+  select(file_name = spelt, everything(), -key)
 clash <- filter(copies, contents > 1)
 add_findings(finding(
   rep("error", nrow(clash)),
   rep("name_clash", nrow(clash)),
   clash$file_name,
-  str_c("different content under one name, in: ", clash$sources)
+  str_c(
+    "different content under one name",
+    if_else(clash$spellings > 1, " (spelt with different capitals)", ""),
+    ", in: ",
+    clash$sources
+  )
 ))
 if (nrow(skipped_non_csv)) {
   add_findings(finding(

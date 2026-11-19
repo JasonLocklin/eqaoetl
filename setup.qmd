@@ -11,7 +11,7 @@ This page shows how to set up the raw data, build the dataset and open this site
 2. Say where the data goes. Set the environment variable `EQAO_DATA` to the folder that will hold the two datasets, `restricted/` and `public/`. Open
    `~/.Renviron` (`usethis::edit_r_environ()` opens it), add the line `EQAO_DATA=D:/eqao/data_clean`, and restart R. The build documents write
    to that folder. The dictionary and the examples read from it. Without the variable, everything uses `data_clean/` in the project folder.
-   The build lets its database use 6 GB of memory and spills the rest to disk. On a computer with plenty of memory, set `EQAO_MEMORY_LIMIT` (for example `12GB`) the same way.
+   The build lets its database use up to 80% of the computer's memory, which is the fastest. If the computer becomes slow or runs out of memory while it builds, set `EQAO_MEMORY_LIMIT` (for example `6GB`) the same way: the database then keeps to that amount and spills the rest to disk.
 3. Copy the EQAO files into `data_raw/` as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (see `data_raw/README.md`).
 4. Build everything with `quarto render`. It installs the R packages that are missing. It checks the computer and the file names in `data_raw/`. If a check fails, the message
    says what to fix, and it lists each file name that no spec recognises (`spec/README.md` says how to add a rule for it). Then it renders the four build documents

@@ -694,7 +694,7 @@ if (is.na(board_mident) || !all(has)) {
 
 # Executive Summary
 
-This report summarises the EQAO results of the `r board_name` for Grades 3, 6 and 9, and the Grade 10 OSSLT results, for `r latest_year`. It covers the board and school levels.
+This report provides a summary of EQAO results of the `r board_name` for Grades 3, 6, and 9, and Grade 10 OSSLT results for `r latest_year` at the Board and School levels.
 
 `r subject_narrative_summary("Reading")`
 

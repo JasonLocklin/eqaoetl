@@ -1,5 +1,5 @@
 # Helpers of the setup tests. `root` is the folder that holds _quarto.yml (testthat runs in tests/testthat/).
-root <- normalizePath(file.path("..", ".."))
+root <- normalizePath(file.path("..", ".."), winslash = "/")
 
 MIN_R <- "4.3.0"
 MIN_QUARTO <- "1.4"
