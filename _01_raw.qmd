@@ -41,7 +41,7 @@ suppressPackageStartupMessages({
   library(knitr)
 })
 # The spec reader and the rules that say what a file name and a header mean (R/).
-for (f in c("spec", "files", "tables", "lint")) {
+for (f in c("spec", "files", "tables", "lint", "build")) {
   source(file.path("R", str_c(f, ".R")))
 }
 specs <- map(
@@ -106,13 +106,21 @@ walk_folder <- function(folder, source_of = identity) {
       dir.create(inside, showWarnings = FALSE)
       # the members are listed first, and those of the other flow are not extracted: a flow never opens the other flow's files
       # an empty member is extracted like any other, so an empty CSV stops the run as a loose one does
-      listing <- tryCatch(unzip(p, list = TRUE), warning = \(w) w, error = \(e) e)
+      listing <- tryCatch(
+        unzip(p, list = TRUE),
+        warning = \(w) w,
+        error = \(e) e
+      )
       if (inherits(listing, "condition")) {
         add_findings(finding(
           "error",
           "zip_unreadable",
           source_of(p),
-          str_c("the ZIP file cannot be read (", conditionMessage(listing), "): download it again")
+          str_c(
+            "the ZIP file cannot be read (",
+            conditionMessage(listing),
+            "): download it again"
+          )
         ))
         return(NULL)
       }
@@ -181,7 +189,9 @@ hash_file <- \(p) {
 hashed <- csvs |>
   mutate(
     other_flow = other_flow_names(file_name, specs, flow),
-    hash = map2(path, other_flow, \(p, other) if (other) NA_character_ else hash_file(p)),
+    hash = map2(path, other_flow, \(p, other) {
+      if (other) NA_character_ else hash_file(p)
+    }),
     sha256 = map_chr(hash, \(h) as.character(h)),
     unreadable = map_chr(hash, \(h) attr(h, "problem") %||% NA_character_)
   )
@@ -309,8 +319,10 @@ tibble(
 ```{r unexpected}
 #| results: asis
 if (nrow(unknown)) {
-  cat("**Files the spec does not explain** (each is an error):\n\n")
-  kable(select(unknown, file_name, problem))
+  cat(
+    "**Files the spec does not explain** (each is an error, listed in the findings of section 4):\n\n"
+  )
+  print(kable(select(unknown, file_name)))
 }
 if (nrow(ignored)) {
   cat("\n**Files the spec ignores on purpose** (not read):\n\n")
@@ -340,8 +352,16 @@ read_plan |>
 expected <- check_files_found(list(files = read_plan), specs)
 add_findings(expected)
 if (nrow(expected)) {
-  cat("\n**Expected, and not found:**\n\n")
-  kable(select(expected, severity, where, message))
+  cat(
+    "\n**Expected, and not found:** ",
+    nrow(expected),
+    " finding(s) (",
+    sum(expected$severity == "error"),
+    " error(s), ",
+    sum(expected$severity == "warning"),
+    " warning(s)), each listed once in the findings of section 4.\n",
+    sep = ""
+  )
 } else {
   cat(
     "\nEvery file rule read in one year is read in every year whose spec has it.\n"
@@ -688,7 +708,7 @@ columns_read |>
   summarise(
     columns = n(),
     kept_columns = sum(kept),
-    repeats_dropped = sum(kept == 0L),
+    repeated_columns_dropped = sum(kept == 0L),
     not_in_spec = sum(status == "unmatched"),
     with_eqao_text = sum(documented[kept == 1L]),
     without_eqao_text = sum(documented[kept == 1L] == 0L),
@@ -708,6 +728,12 @@ if (nrow(findings)) {
 } else {
   cat("No finding.\n")
 }
+```
+
+**Every check of this stage, and its result.** A check that found nothing says `passed`.
+
+```{r check-table}
+check_table(findings, "raw", flow) |> kable()
 ```
 
 ## 5. The data dictionary and the database

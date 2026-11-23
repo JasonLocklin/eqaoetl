@@ -178,10 +178,21 @@ if (nrow(object) > 0) {
     )
     show_questions(con)
     cat("\n## Values of the other columns\n\n")
-    show_levels(con, table, dictionary, skip = c("question", "response"))
+    show_levels(
+      con,
+      table,
+      dictionary,
+      skip = c("question", "response"),
+      min_rows = STUDENT_MIN_ROWS
+    )
   } else {
     cat("\n## Values\n\n")
-    show_levels(con, table, dictionary)
+    show_levels(
+      con,
+      table,
+      dictionary,
+      min_rows = if (str_starts(table, "student")) STUDENT_MIN_ROWS else 0
+    )
   }
   DBI::dbDisconnect(con, shutdown = TRUE)
 }

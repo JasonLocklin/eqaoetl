@@ -13,7 +13,14 @@
 COUNT_CHECK_MIN_SHARE <- 0.95
 
 # What a school-subject is told apart by, in the published and the rebuilt counts. The Grade 3 and 6 files are one assessment (G36) in the student tables.
-COUNT_KEYS <- c("school_year", "assessment", "eligibility", "administration", "school_mident", "subject")
+COUNT_KEYS <- c(
+  "school_year",
+  "assessment",
+  "eligibility",
+  "administration",
+  "school_mident",
+  "subject"
+)
 
 # From this school year the Grade 10 fall and spring counts are enforced. The 2021-2022 file holds about one record per student, so the fall count cannot be rebuilt.
 ENFORCED_ADMINISTRATION_FROM <- "2022-2023"
@@ -24,15 +31,25 @@ ENFORCED_ADMINISTRATION_FROM <- "2022-2023"
 published_counts <- function(results, boards) {
   # only the boards whose students are in the student tables: a figure of another board cannot be rebuilt from them
   school_rows <- results |>
-    filter(org_level == "school", release == "unsuppressed", subject != "overall", board_mident %in% boards)
+    filter(
+      org_level == "school",
+      release == "unsuppressed",
+      subject != "overall",
+      board_mident %in% boards
+    )
   union_all(
-    school_rows |> mutate(figure = "fully_participating", published = fully_participating_count),
+    school_rows |>
+      mutate(
+        figure = "fully_participating",
+        published = fully_participating_count
+      ),
     school_rows |> mutate(figure = "registered", published = registered_count)
   ) |>
     filter(!is.na(published)) |>
-    group_by(across(all_of(c(COUNT_KEYS, "figure")))) |>
-    summarise(published = sum(published, na.rm = TRUE)) |>
-    ungroup() |>
+    summarise(
+      published = sum(published, na.rm = TRUE),
+      .by = all_of(c(COUNT_KEYS, "figure"))
+    ) |>
     collect()
 }
 
@@ -58,30 +75,54 @@ rebuild_counts <- function(rows, scope) {
     filter(subject != "overall") |>
     as_published_keys()
   if (scope == "overall") {
-    rows <- rows |> mutate(administration = if_else(assessment == "G10", "overall", "none"))
+    rows <- rows |>
+      mutate(administration = if_else(assessment == "G10", "overall", "none"))
   }
   rows |>
-    group_by(across(all_of(COUNT_KEYS))) |>
     summarise(
       fully_participating = sum(if_else(.data[[fp]], 1L, 0L), na.rm = TRUE),
       registered = sum(if_else(.data[[reg]], 1L, 0L), na.rm = TRUE),
-      registered_known = sum(if_else(is.na(.data[[reg]]) & coalesce(.data[[reg_reason]], "") != "no_organisation_flag", 1L, 0L), na.rm = TRUE) == 0L
+      registered_known = sum(
+        if_else(
+          is.na(.data[[reg]]) &
+            coalesce(.data[[reg_reason]], "") != "no_organisation_flag",
+          1L,
+          0L
+        ),
+        na.rm = TRUE
+      ) ==
+        0L,
+      .by = all_of(COUNT_KEYS)
     ) |>
-    ungroup() |>
     mutate(scope = scope)
 }
 
 # The overall figures of every assessment, and the figures of each Grade 10 administration from both result tables.
 # Every included sitting of the administration counts, the marked one in student_results and the other in student_other_attempts.
 rebuilt_counts <- function(student_results, student_other_attempts) {
-  administration_columns <- c("assessment", "grade", "school_year", "school_mident", "subject", "eligibility_status", "administration", "counts_in_administration_fully_participating", "counts_in_administration_registered", "counts_in_administration_registered_na_reason")
+  administration_columns <- c(
+    "assessment",
+    "grade",
+    "school_year",
+    "school_mident",
+    "subject",
+    "eligibility_status",
+    "administration",
+    "counts_in_administration_fully_participating",
+    "counts_in_administration_registered",
+    "counts_in_administration_registered_na_reason"
+  )
   both_tables <- union_all(
     student_results |> select(all_of(administration_columns)),
     student_other_attempts |> select(all_of(administration_columns))
   )
   bind_rows(
     rebuild_counts(student_results, "overall") |> collect(),
-    rebuild_counts(both_tables |> filter(assessment == "G10"), "administration") |> collect()
+    rebuild_counts(
+      both_tables |> filter(assessment == "G10"),
+      "administration"
+    ) |>
+      collect()
   ) |>
     pivot_longer(
       c(fully_participating, registered),
@@ -98,16 +139,23 @@ rebuilt_counts <- function(student_results, student_other_attempts) {
 # (their reason says why) is left out, and so is a whole assessment and year where none can be counted.
 compare_counts <- function(published, rebuilt) {
   published |>
-    mutate(scope = if_else(assessment == "G10" & administration %in% c("fall", "spring"), "administration", "overall")) |>
+    mutate(
+      scope = if_else(
+        assessment == "G10" & administration %in% c("fall", "spring"),
+        "administration",
+        "overall"
+      )
+    ) |>
     left_join(rebuilt, by = c(COUNT_KEYS, "figure", "scope")) |>
     mutate(
       rebuilt_in_source = !is.na(rebuilt),
       rebuilt = coalesce(rebuilt, 0L),
       known = coalesce(known, TRUE)
     ) |>
-    group_by(assessment, school_year, figure, scope) |>
-    filter(any(known & rebuilt_in_source)) |>
-    ungroup() |>
+    filter(
+      any(known & rebuilt_in_source),
+      .by = c(assessment, school_year, figure, scope)
+    ) |>
     filter(known) |>
     mutate(difference = rebuilt - published, exact = difference == 0L) |>
     select(-known, -rebuilt_in_source)
@@ -120,35 +168,72 @@ compare_counts <- function(published, rebuilt) {
 # `enforced` is the same as in summarise_counts(). A published figure with no rebuilt row at all is an error there, not a silent skip.
 skipped_counts <- function(published, rebuilt) {
   scoped <- published |>
-    mutate(scope = if_else(assessment == "G10" & administration %in% c("fall", "spring"), "administration", "overall"))
+    mutate(
+      scope = if_else(
+        assessment == "G10" & administration %in% c("fall", "spring"),
+        "administration",
+        "overall"
+      )
+    )
   group_keys <- c("assessment", "school_year", "figure", "scope")
-  published_groups <- scoped |> summarise(administration = first(administration), .by = all_of(group_keys))
+  published_groups <- scoped |>
+    summarise(administration = first(administration), .by = all_of(group_keys))
   rebuilt_groups <- rebuilt |>
     summarise(has_known = any(known), .by = all_of(group_keys))
   from_published <- published_groups |>
     left_join(rebuilt_groups, by = group_keys) |>
-    mutate(cause = case_when(is.na(has_known) ~ "no_rebuilt_row", !has_known ~ "na_with_reason", .default = NA_character_)) |>
+    mutate(
+      cause = case_when(
+        is.na(has_known) ~ "no_rebuilt_row",
+        !has_known ~ "na_with_reason",
+        .default = NA_character_
+      )
+    ) |>
     filter(!is.na(cause)) |>
     select(all_of(group_keys), administration, cause)
   from_rebuilt <- rebuilt_groups |>
     anti_join(published_groups, by = group_keys) |>
-    transmute(across(all_of(group_keys)), administration = if_else(scope == "administration", "fall_or_spring", "none"), cause = "no_published_row")
+    transmute(
+      across(all_of(group_keys)),
+      administration = if_else(
+        scope == "administration",
+        "fall_or_spring",
+        "none"
+      ),
+      cause = "no_published_row"
+    )
   bind_rows(from_published, from_rebuilt) |>
-    mutate(enforced = cause == "no_rebuilt_row" & (!administration %in% c("fall", "spring") | school_year >= ENFORCED_ADMINISTRATION_FROM)) |>
+    mutate(
+      enforced = cause == "no_rebuilt_row" &
+        (!administration %in% c("fall", "spring") |
+          school_year >= ENFORCED_ADMINISTRATION_FROM)
+    ) |>
     select(-administration) |>
     arrange(assessment, school_year, figure, scope)
 }
 
 # The findings of the skipped figures: an error for an enforced published figure that the student tables cannot rebuild at all, a note for each other.
 skipped_findings <- function(skipped) {
-  what <- str_c(skipped$school_year, " ", str_replace_all(skipped$figure, "_", " "), " (", skipped$assessment, if_else(skipped$scope == "administration", ", fall and spring", ""), ")")
+  what <- str_c(
+    skipped$school_year,
+    " ",
+    str_replace_all(skipped$figure, "_", " "),
+    " (",
+    skipped$assessment,
+    if_else(skipped$scope == "administration", ", fall and spring", ""),
+    ")"
+  )
   stops <- skipped$enforced
   bind_rows(
     finding(
       rep("error", sum(stops)),
       rep("count_model", sum(stops)),
       what[stops],
-      str_c("EQAO publishes this figure and the student tables have no row for it (", skipped$cause[stops], "): the counting columns cannot be checked, so the build stops")
+      str_c(
+        "EQAO publishes this figure and the student tables have no row for it (",
+        skipped$cause[stops],
+        "): the counting columns cannot be checked, so the build stops"
+      )
     ),
     finding(
       rep("note", sum(!stops)),
@@ -169,7 +254,8 @@ summarise_counts <- function(compared, min_share = COUNT_CHECK_MIN_SHARE) {
       .by = c(assessment, eligibility, administration, school_year, figure)
     ) |>
     mutate(
-      enforced = !administration %in% c("fall", "spring") | school_year >= ENFORCED_ADMINISTRATION_FROM,   # registered too: a year whose rule the columns lack (NA with a reason) is never compared
+      enforced = !administration %in% c("fall", "spring") |
+        school_year >= ENFORCED_ADMINISTRATION_FROM, # registered too: a year whose rule the columns lack (NA with a reason) is never compared
       below_cutoff = share_exact < min_share
     ) |>
     arrange(assessment, eligibility, administration, figure, school_year)
@@ -177,19 +263,43 @@ summarise_counts <- function(compared, min_share = COUNT_CHECK_MIN_SHARE) {
 
 # What the figure is called in a message.
 figure_label <- function(assessment, eligibility, administration, figure) {
-  population <- if_else(eligibility == "none", "", str_c(", ", str_replace_all(eligibility, "_", " ")))
-  window <- if_else(administration %in% c("fall", "spring"), str_c(", ", administration, " administration"), "")
-  str_c(str_replace_all(figure, "_", " "), " (", assessment, population, window, ")")
+  population <- if_else(
+    eligibility == "none",
+    "",
+    str_c(", ", str_replace_all(eligibility, "_", " "))
+  )
+  window <- if_else(
+    administration %in% c("fall", "spring"),
+    str_c(", ", administration, " administration"),
+    ""
+  )
+  str_c(
+    str_replace_all(figure, "_", " "),
+    " (",
+    assessment,
+    population,
+    window,
+    ")"
+  )
 }
 
 # The findings: an error for an enforced figure below the cut-off. A note for a reported figure that is not exact everywhere.
 count_check_findings <- function(summary, min_share = COUNT_CHECK_MIN_SHARE) {
   text <- summary |>
     mutate(
-      what = str_c(school_year, " ", figure_label(assessment, eligibility, administration, figure)),
+      what = str_c(
+        school_year,
+        " ",
+        figure_label(assessment, eligibility, administration, figure)
+      ),
       how = str_c(
-        "the student tables give EQAO's published count at ", sprintf("%.1f%%", 100 * share_exact), " of ", school_subjects,
-        " school-subjects (" , sprintf("%.1f%%", 100 * within_1), " within 1)"
+        "the student tables give EQAO's published count at ",
+        sprintf("%.1f%%", 100 * share_exact),
+        " of ",
+        school_subjects,
+        " school-subjects (",
+        sprintf("%.1f%%", 100 * within_1),
+        " within 1)"
       )
     )
   stops <- text |> filter(enforced, below_cutoff)
@@ -199,7 +309,12 @@ count_check_findings <- function(summary, min_share = COUNT_CHECK_MIN_SHARE) {
       rep("error", nrow(stops)),
       rep("count_model", nrow(stops)),
       stops$what,
-      str_c(stops$how, ", below the ", sprintf("%.0f%%", 100 * min_share), " that must agree exactly: the counting columns do not rebuild this published figure for this board")
+      str_c(
+        stops$how,
+        ", below the ",
+        sprintf("%.0f%%", 100 * min_share),
+        " that must agree exactly: the counting columns do not rebuild this published figure for this board"
+      )
     ),
     finding(
       rep("note", nrow(reports)),
@@ -214,18 +329,41 @@ count_check_findings <- function(summary, min_share = COUNT_CHECK_MIN_SHARE) {
 count_check <- function(tables, min_share = COUNT_CHECK_MIN_SHARE) {
   needed <- c("results", "student_results", "student_other_attempts")
   if (!all(needed %in% names(tables))) {
-    return(list(findings = no_findings(), summary = NULL, skipped = NULL, differences = NULL))
+    return(list(
+      findings = no_findings(),
+      summary = NULL,
+      skipped = NULL,
+      differences = NULL
+    ))
   }
-  boards <- tables$student_results |> distinct(board_mident) |> pull(board_mident)
+  boards <- tables$student_results |>
+    distinct(board_mident) |>
+    pull(board_mident)
   published <- published_counts(tables$results, boards)
-  rebuilt <- rebuilt_counts(tables$student_results, tables$student_other_attempts)
+  rebuilt <- rebuilt_counts(
+    tables$student_results,
+    tables$student_other_attempts
+  )
   compared <- compare_counts(published, rebuilt)
   skipped <- skipped_counts(published, rebuilt)
   summary <- summarise_counts(compared, min_share)
   list(
-    findings = bind_rows(count_check_findings(summary, min_share), skipped_findings(skipped)),
+    findings = bind_rows(
+      count_check_findings(summary, min_share),
+      skipped_findings(skipped)
+    ),
     summary = summary,
     skipped = skipped,
-    differences = compared |> filter(!exact) |> arrange(assessment, eligibility, administration, school_year, figure, school_mident, subject)
+    differences = compared |>
+      filter(!exact) |>
+      arrange(
+        assessment,
+        eligibility,
+        administration,
+        school_year,
+        figure,
+        school_mident,
+        subject
+      )
   )
 }

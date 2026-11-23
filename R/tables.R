@@ -4,7 +4,7 @@
 # _02_tidy.qmd builds the data tables in DuckDB with dbplyr. The names, keys, column order and descriptions come from here,
 # so the document and the dictionary cannot disagree.
 # Needs expand_columns(), file_id_columns(), output_name() and def_field() from spec.R, student_required() from
-# lint.R, and the tidyverse.
+# lint.R (which also holds the column lists of source_dictionary, label_codes and source_files), and the tidyverse.
 
 # ---- names, keys and column order ----------------------------------------------------------------
 
@@ -100,7 +100,12 @@ RESULTS_EXTRA_COLUMNS <- c(
 # The student tables, and the key of each (rows are unique on it within a school year).
 STUDENT_TABLE_KEYS <- list(
   students = c("school_year", "attempt_id"),
-  student_other_attempts = c("school_year", "attempt_id", "subject", "result_grade"),
+  student_other_attempts = c(
+    "school_year",
+    "attempt_id",
+    "subject",
+    "result_grade"
+  ),
   student_cohort_records = c("school_year", "attempt_id"),
   student_results = c("school_year", "attempt_id", "subject", "result_grade"),
   student_prior_grade_results = c(
@@ -141,13 +146,42 @@ ANALYSIS_TABLE_KEYS <- list(
   participation = c(ANALYSIS_ORG_KEY, "subject", "status"),
   assessments = ANALYSIS_ORG_KEY,
   profile = c(ANALYSIS_ORG_KEY, "subject", "characteristic", "value"),
-  questionnaire = c(ANALYSIS_ORG_KEY, "respondent", "subject", "grade_taught", "school_level", "question", "response"),
-  questionnaire_by_group = c(ANALYSIS_ORG_KEY, "respondent", "subject", "grade_taught", "school_level", "question", "subgroup", "response"),
+  questionnaire = c(
+    ANALYSIS_ORG_KEY,
+    "respondent",
+    "subject",
+    "grade_taught",
+    "school_level",
+    "question",
+    "response"
+  ),
+  questionnaire_by_group = c(
+    ANALYSIS_ORG_KEY,
+    "respondent",
+    "subject",
+    "grade_taught",
+    "school_level",
+    "question",
+    "subgroup",
+    "response"
+  ),
   strands = c(ANALYSIS_ORG_KEY, "subject", "strand"),
-  strands_by_group = c(ANALYSIS_ORG_KEY, "subject", "strand", "group_type", "subgroup"),
+  strands_by_group = c(
+    ANALYSIS_ORG_KEY,
+    "subject",
+    "strand",
+    "group_type",
+    "subgroup"
+  ),
   cohorts = c(ANALYSIS_ORG_KEY, "cohort", "subject"),
   cohort_results = c(ANALYSIS_ORG_KEY, "cohort", "subject", "prior_standard"),
-  cohort_transitions = c(ANALYSIS_ORG_KEY, "cohort", "subject", "from_outcome", "to_outcome")
+  cohort_transitions = c(
+    ANALYSIS_ORG_KEY,
+    "cohort",
+    "subject",
+    "from_outcome",
+    "to_outcome"
+  )
 )
 
 SCHEMA_VERSION <- "1"
@@ -353,25 +387,7 @@ source_dictionary_table <- function(spec) {
       \(x) coalesce(x, NONE)
     )) |>
     mutate(across(where(is.character), unname)) |>
-    select(
-      school_year,
-      file_id,
-      source_column,
-      assessment,
-      product,
-      eligibility,
-      role,
-      tidy_table,
-      indicator,
-      label_set,
-      subject,
-      subgroup,
-      category,
-      from_category,
-      reporting_window,
-      stat,
-      eqao_text
-    )
+    select(all_of(SOURCE_DICTIONARY_COLUMNS))
 }
 
 # The `label_codes` table of one spec: every code of every label set and the label it becomes.
@@ -384,7 +400,8 @@ label_codes_table <- function(spec) {
       label = as.character(unlist(set))
     )
   }) |>
-    list_rbind()
+    list_rbind() |>
+    select(all_of(LABEL_CODES_COLUMNS))
 }
 
 # ---- the descriptions of the columns -----------------------------------------------------------
@@ -457,9 +474,17 @@ inherit_descriptions <- function(dict, derived) {
     "student_results"
   )
   wording <- \(table) {
-    first <- unique(c(DERIVED_TABLES[[table]]$needs, WORDING_FROM[[table]], main))
+    first <- unique(c(
+      DERIVED_TABLES[[table]]$needs,
+      WORDING_FROM[[table]],
+      main
+    ))
     dict |>
-      filter(!table %in% c(names(ANALYSIS_TABLE_KEYS), setdiff(derived, names(WORDING_FROM))), !is.na(description)) |>
+      filter(
+        !table %in%
+          c(names(ANALYSIS_TABLE_KEYS), setdiff(derived, names(WORDING_FROM))),
+        !is.na(description)
+      ) |>
       arrange(match(table, first, nomatch = length(first) + 1L), table) |>
       distinct(column, .keep_all = TRUE) |>
       select(column, description) |>
@@ -476,9 +501,7 @@ inherit_descriptions <- function(dict, derived) {
         description
       )
     ) |>
-    group_by(table) |>
-    mutate(description = generated_wording(column, description)) |>
-    ungroup()
+    mutate(description = generated_wording(column, description), .by = table)
 }
 
 # The columns every analysis table has in the same pattern are worded from the column they copy or explain: `<x>_na_reason` says why <x> is empty.
@@ -501,14 +524,22 @@ generated_wording <- function(column, description) {
     value <- str_remove(base, "^(board|province|all_students)_")
     case_when(
       reason & !is.na(prefix) ~ str_c(
-        "Why ", base, " is empty. Beside a comparison, not_applicable means the comparison does not apply to the level of the row (a board has no board above it), not_in_source that ",
-        "no row matches this one at that level, otherwise the matched row's own reason: ", NA_REASONS_TEXT
+        "Why ",
+        base,
+        " is empty. Beside a comparison, not_applicable means the comparison does not apply to the level of the row (a board has no board above it), not_in_source that ",
+        "no row matches this one at that level, otherwise the matched row's own reason: ",
+        NA_REASONS_TEXT
       ),
       reason ~ str_c("Why ", base, " is empty: ", NA_REASONS_TEXT),
       !is.na(prefix) & !is.na(known[value]) ~ str_c(
-        "The same figure as ", value, " for ", unname(COMPARED_WITH[str_remove(prefix, "_$")]), ", matched on school year, release, assessment, eligibility, administration, language, ",
+        "The same figure as ",
+        value,
+        " for ",
+        unname(COMPARED_WITH[str_remove(prefix, "_$")]),
+        ", matched on school year, release, assessment, eligibility, administration, language, ",
         "subject and the key columns of the table (and the same student group). Percents and averages only, so that a repeated figure cannot be added up by mistake. ",
-        "Empty where its reason column says why. ", known[value]
+        "Empty where its reason column says why. ",
+        known[value]
       ),
       .default = NA_character_
     )

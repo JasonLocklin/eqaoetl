@@ -9,7 +9,12 @@
 # They read the column names of the student tables (spec/tidy.yaml describes them).
 
 # The organisation flags (per student): in the school's, board's and province's reports, and in the questionnaire reporting.
-ORG_FLAGS <- c("include_school", "include_board", "include_provincial", "include_sq")
+ORG_FLAGS <- c(
+  "include_school",
+  "include_board",
+  "include_provincial",
+  "include_sq"
+)
 
 # The labels of an include flag (the spec gives them): every label that starts with `included` counts in the figure.
 INCLUDED <- "included%"
@@ -26,31 +31,48 @@ SUBJECT_FLAG_ASSESSMENTS <- c("G3", "G6", "G36")
 with_org_flags <- function(results) {
   flags <- intersect(ORG_FLAGS, colnames(results))
   results |>
-    group_by(attempt_id) |>
-    mutate(across(
-      all_of(flags),
-      \(x) coalesce(x, max(if_else(subject == "overall", x, NA_character_), na.rm = TRUE))
-    )) |>
-    ungroup()
+    mutate(
+      across(
+        all_of(flags),
+        \(x) {
+          coalesce(
+            x,
+            max(if_else(subject == "overall", x, NA_character_), na.rm = TRUE)
+          )
+        }
+      ),
+      .by = attempt_id
+    )
 }
 
 # The student's own flags, one row per attempt (for `students`): the one value the attempt's rows hold.
 attempt_org_flags <- function(results) {
   results |>
-    group_by(attempt_id) |>
-    summarise(across(
-      all_of(intersect(c("include_school", "include_board", "include_provincial"), colnames(results))),
-      \(x) max(x, na.rm = TRUE)
-    )) |>
-    ungroup()
+    summarise(
+      across(
+        all_of(intersect(
+          c("include_school", "include_board", "include_provincial"),
+          colnames(results)
+        )),
+        \(x) max(x, na.rm = TRUE)
+      ),
+      .by = attempt_id
+    )
 }
 
 # ---- the counting columns ------------------------------------------------------------------------------
 
 # The rules by school year and assessment (NA = every assessment): why no registered count can be had (the reason column).
-registered_rules <- function(files_without_registered = character(), no_rule = tibble(school_year = character(), assessment = character())) {
+registered_rules <- function(
+  files_without_registered = character(),
+  no_rule = tibble(school_year = character(), assessment = character())
+) {
   bind_rows(
-    tibble(school_year = files_without_registered, assessment = NA_character_, reason = "file_cannot_tell"),
+    tibble(
+      school_year = files_without_registered,
+      assessment = NA_character_,
+      reason = "file_cannot_tell"
+    ),
     mutate(no_rule, reason = "no_rule")
   )
 }
@@ -60,13 +82,23 @@ registered_rules <- function(files_without_registered = character(), no_rule = t
 registered_rules_from_specs <- function(specs) {
   specs |>
     keep(\(spec) length(spec$registered_count_rule) > 0) |>
-    map(\(spec) tibble(
-      school_year = spec$school_year,
-      assessment = if_else(names(spec$registered_count_rule) == "all", NA_character_, names(spec$registered_count_rule)),
-      reason = unlist(spec$registered_count_rule, use.names = FALSE)
-    )) |>
+    map(\(spec) {
+      tibble(
+        school_year = spec$school_year,
+        assessment = if_else(
+          names(spec$registered_count_rule) == "all",
+          NA_character_,
+          names(spec$registered_count_rule)
+        ),
+        reason = unlist(spec$registered_count_rule, use.names = FALSE)
+      )
+    }) |>
     list_rbind() |>
-    bind_rows(tibble(school_year = character(), assessment = character(), reason = character()))
+    bind_rows(tibble(
+      school_year = character(),
+      assessment = character(),
+      reason = character()
+    ))
 }
 
 # Whether each student file rule of every school year has an Administration column (`in_file`), and whether any year's file of its assessment and product has
@@ -74,18 +106,30 @@ registered_rules_from_specs <- function(specs) {
 # So an empty administration is NA (`not_in_source`) or `none` (a single administration) the same way, whichever years a board loads.
 administration_in_specs <- function(specs, spec_columns) {
   rules <- specs |>
-    map(\(spec) map(spec$files, \(rule) tibble(
-      school_year = spec$school_year,
-      file_id = rule$id,
-      assessment = rule$assessment %||% NA_character_,
-      product = rule$product %||% NA_character_
-    ))) |>
+    map(\(spec) {
+      map(spec$files, \(rule) {
+        tibble(
+          school_year = spec$school_year,
+          file_id = rule$id,
+          assessment = rule$assessment %||% NA_character_,
+          product = rule$product %||% NA_character_
+        )
+      })
+    }) |>
     list_flatten() |>
     list_rbind()
   student <- spec_columns |> filter(tidy_table == "students")
   rules |>
     semi_join(student, by = c("school_year", "file_id")) |>
-    mutate(in_file = as.integer(paste(school_year, file_id) %in% with(filter(student, output_name == "administration"), paste(school_year, file_id)))) |>
+    mutate(
+      in_file = as.integer(
+        paste(school_year, file_id) %in%
+          with(
+            filter(student, output_name == "administration"),
+            paste(school_year, file_id)
+          )
+      )
+    ) |>
     mutate(in_assessment = max(in_file), .by = c(assessment, product))
 }
 
@@ -109,9 +153,18 @@ rule_reason_formulas <- function(rules) {
 # registered_rules(). `results` has the columns of student_results (with_org_flags() applied first).
 # `level` and `level_na_reason` name the columns that hold the level the FILE states, before the back-fill from other files.
 # A donor level would turn an included no-data record into a fully participating one, and its reason would replace `not_required`.
-count_flags <- function(results, rules = registered_rules(), level = "level", level_na_reason = "level_na_reason") {
+count_flags <- function(
+  results,
+  rules = registered_rules(),
+  level = "level",
+  level_na_reason = "level_na_reason"
+) {
   reasons <- rule_reason_formulas(rules)
-  reason_expr <- if (length(reasons)) rlang::expr(case_when(!!!reasons, .default = "none")) else "none"
+  reason_expr <- if (length(reasons)) {
+    rlang::expr(case_when(!!!reasons, .default = "none"))
+  } else {
+    "none"
+  }
   results |>
     mutate(
       in_org = include_school %like% INCLUDED,
@@ -122,7 +175,8 @@ count_flags <- function(results, rules = registered_rules(), level = "level", le
         TRUE
       ),
       has_outcome = !is.na(.data[[level]]) | !is.na(osslt_outcome),
-      required = coalesce(.data[[level_na_reason]] != "not_required", TRUE) & coalesce(osslt_outcome != "exempted", TRUE),
+      required = coalesce(.data[[level_na_reason]] != "not_required", TRUE) &
+        coalesce(osslt_outcome != "exempted", TRUE),
       rule_reason = !!reason_expr
     ) |>
     mutate(
@@ -143,7 +197,14 @@ count_flags <- function(results, rules = registered_rules(), level = "level", le
         .default = "none"
       )
     ) |>
-    select(-in_org, -registered_org, -in_subject, -has_outcome, -required, -rule_reason)
+    select(
+      -in_org,
+      -registered_org,
+      -in_subject,
+      -has_outcome,
+      -required,
+      -rule_reason
+    )
 }
 
 # The columns of the figure over the whole school year (the Grade 10 fall and spring sittings together). For the rows of
@@ -164,14 +225,32 @@ with_overall_counts <- function(results) {
 # organisation flag included or not fully participating. NA with its reason where the registered rule has none). `results`: rows with the administration columns.
 student_counts <- function(results) {
   results |>
-    group_by(attempt_id) |>
     summarise(
-      counts_as_fully_participating_any_subject = any(counts_in_administration_fully_participating, na.rm = TRUE),
-      counts_as_registered_any_subject = any(counts_in_administration_registered, na.rm = TRUE),
-      reason = min(if_else(counts_in_administration_registered_na_reason != "none", counts_in_administration_registered_na_reason, NA_character_), na.rm = TRUE)
+      counts_as_fully_participating_any_subject = any(
+        counts_in_administration_fully_participating,
+        na.rm = TRUE
+      ),
+      counts_as_registered_any_subject = any(
+        counts_in_administration_registered,
+        na.rm = TRUE
+      ),
+      reason = min(
+        if_else(
+          counts_in_administration_registered_na_reason != "none",
+          counts_in_administration_registered_na_reason,
+          NA_character_
+        ),
+        na.rm = TRUE
+      ),
+      .by = attempt_id
     ) |>
-    ungroup() |>
-    mutate(counts_as_registered_any_subject_na_reason = if_else(is.na(counts_as_registered_any_subject), coalesce(reason, "no_organisation_flag"), "none")) |>
+    mutate(
+      counts_as_registered_any_subject_na_reason = if_else(
+        is.na(counts_as_registered_any_subject),
+        coalesce(reason, "no_organisation_flag"),
+        "none"
+      )
+    ) |>
     select(-reason)
 }
 
@@ -182,7 +261,19 @@ SITTING_ORDER <- c(fall = 1L, winter = 2L, spring = 3L)
 
 # SQL of the position of a record's sitting in the year (0 for a record that names none), for the places that order in SQL.
 sitting_rank_sql <- function(order = SITTING_ORDER, column = "administration") {
-  str_c("case ", str_c("when ", column, " = '", names(order), "' then ", order, collapse = " "), " else 0 end")
+  str_c(
+    "case ",
+    str_c(
+      "when ",
+      column,
+      " = '",
+      names(order),
+      "' then ",
+      order,
+      collapse = " "
+    ),
+    " else 0 end"
+  )
 }
 
 # One row per attempt with `best_sitting`. It is TRUE for one record of a student, school year and assessment.
@@ -194,22 +285,45 @@ sitting_rank_sql <- function(order = SITTING_ORDER, column = "administration") {
 # `results`: attempt_id, level_order, osslt_outcome, dot_score. The dot score and the rule are inferred (EQAO gives no rule, and Grade 10's ActiveRecord takes the better outcome).
 best_sitting <- function(students, results) {
   rank <- results |>
-    group_by(attempt_id) |>
     summarise(
-      outcome_rank = max(coalesce(level_order, case_when(osslt_outcome == "successful" ~ 2L, osslt_outcome == "not_yet_successful" ~ 1L)), na.rm = TRUE),
-      dot_rank = max(sql("try_cast(regexp_extract(dot_score, '^[0-9]+([.][0-9]+)?') as double)"), na.rm = TRUE)
-    ) |>
-    ungroup()
+      outcome_rank = max(
+        coalesce(
+          level_order,
+          case_when(
+            osslt_outcome == "successful" ~ 2L,
+            osslt_outcome == "not_yet_successful" ~ 1L
+          )
+        ),
+        na.rm = TRUE
+      ),
+      dot_rank = max(
+        sql(
+          "try_cast(regexp_extract(dot_score, '^[0-9]+([.][0-9]+)?') as double)"
+        ),
+        na.rm = TRUE
+      ),
+      .by = attempt_id
+    )
   students |>
     select(attempt_id, school_year, assessment, student_oen, administration) |>
     left_join(rank, by = "attempt_id") |>
     mutate(
-      sitting = case_when(!!!imap(SITTING_ORDER, \(n, label) rlang::expr(administration == !!label ~ !!n)), .default = 0L),
+      sitting = case_when(
+        !!!imap(SITTING_ORDER, \(n, label) {
+          rlang::expr(administration == !!label ~ !!n)
+        }),
+        .default = 0L
+      ),
       outcome_rank = coalesce(outcome_rank, -1L),
       dot_rank = coalesce(dot_rank, -1)
     ) |>
     group_by(school_year, assessment, student_oen) |>
-    window_order(desc(outcome_rank), desc(dot_rank), desc(sitting), attempt_id) |>
+    window_order(
+      desc(outcome_rank),
+      desc(dot_rank),
+      desc(sitting),
+      attempt_id
+    ) |>
     mutate(best_sitting = is.na(student_oen) | row_number() == 1L) |>
     ungroup() |>
     select(attempt_id, best_sitting)
@@ -238,15 +352,29 @@ IPRC_YES_NO <- c(
 # observed) is multiple_exceptionalities, EQAO's code for several (inferred). Does not drop the yes/no columns. with_iprc_gifted() replaces iprc_gifted.
 with_iprc_exceptionality <- function(students) {
   cols <- intersect(names(IPRC_YES_NO), colnames(students))
-  if (!length(cols)) return(students)
-  is_yes <- map(cols, \(col) rlang::expr(coalesce(!!rlang::sym(col) == "yes", FALSE)))
-  n_yes <- reduce(map(is_yes, \(x) rlang::expr(if_else(!!x, 1L, 0L))), \(a, b) rlang::expr(!!a + !!b))
-  one_yes <- map2(is_yes, IPRC_YES_NO[cols], \(x, label) rlang::expr(!!x ~ !!label))
+  if (!length(cols)) {
+    return(students)
+  }
+  is_yes <- map(cols, \(col) {
+    rlang::expr(coalesce(!!rlang::sym(col) == "yes", FALSE))
+  })
+  n_yes <- reduce(map(is_yes, \(x) rlang::expr(if_else(!!x, 1L, 0L))), \(a, b) {
+    rlang::expr(!!a + !!b)
+  })
+  one_yes <- map2(is_yes, IPRC_YES_NO[cols], \(x, label) {
+    rlang::expr(!!x ~ !!label)
+  })
   students |>
-    mutate(iprc_exceptionality = coalesce(
-      iprc_exceptionality,
-      case_when(!!n_yes > 1L ~ "multiple_exceptionalities", !!!one_yes, .default = NA_character_)
-    ))
+    mutate(
+      iprc_exceptionality = coalesce(
+        iprc_exceptionality,
+        case_when(
+          !!n_yes > 1L ~ "multiple_exceptionalities",
+          !!!one_yes,
+          .default = NA_character_
+        )
+      )
+    )
 }
 
 # ---- how the student took the test ---------------------------------------------------------------------------------------------
@@ -255,13 +383,19 @@ with_iprc_exceptionality <- function(students) {
 # (Some records give an audio version without the flag: observed.) A paper test stays paper. Empty (unknown) delivery with a version is alternative_version too.
 with_delivery_mode <- function(students) {
   students |>
-    mutate(delivery_mode = if_else(
-      coalesce(braille_version %in% c("contracted", "uncontracted"), FALSE) |
-        coalesce(audio_version != "none", FALSE) |
-        coalesce(print_version != "none", FALSE),
-      if_else(coalesce(delivery_mode == "paper", FALSE), "paper", "alternative_version"),
-      delivery_mode
-    ))
+    mutate(
+      delivery_mode = if_else(
+        coalesce(braille_version %in% c("contracted", "uncontracted"), FALSE) |
+          coalesce(audio_version != "none", FALSE) |
+          coalesce(print_version != "none", FALSE),
+        if_else(
+          coalesce(delivery_mode == "paper", FALSE),
+          "paper",
+          "alternative_version"
+        ),
+        delivery_mode
+      )
+    )
 }
 
 # ---- a reason for an empty value only where the value is empty ----------------------------------------------------------
@@ -276,11 +410,17 @@ without_filled_reasons <- function(reasons, students, column) {
 
 # One row per column of `students` where the reasons table gives a reason to a record that holds a value there. Each row says how many records. There are none in a sound build.
 reason_contradictions <- function(reasons, students) {
-  columns <- reasons |> distinct(column_name) |> pull(column_name) |> intersect(colnames(students))
+  columns <- reasons |>
+    distinct(column_name) |>
+    pull(column_name) |>
+    intersect(colnames(students))
   map(columns, \(column) {
     records <- reasons |>
       filter(column_name == !!column) |>
-      semi_join(students |> filter(!is.na(.data[[column]])) |> select(attempt_id), by = "attempt_id") |>
+      semi_join(
+        students |> filter(!is.na(.data[[column]])) |> select(attempt_id),
+        by = "attempt_id"
+      ) |>
       distinct(attempt_id) |>
       count() |>
       pull(n)
@@ -296,15 +436,28 @@ reason_contradictions <- function(reasons, students) {
 # TRUE when the exceptionality is giftedness, FALSE for every other student (also one without an IPRC), so that `iep == "has_iep" & !iprc_gifted` keeps them.
 with_iprc_gifted <- function(students) {
   # the 2021-22 yes/no column of giftedness is its own answer: a student with gifted and another yes (folded into multiple_exceptionalities) is still gifted
-  own_yes <- if ("iprc_gifted" %in% colnames(students)) rlang::expr(coalesce(iprc_gifted == "yes", FALSE)) else FALSE
-  students |> mutate(iprc_gifted = !!own_yes | coalesce(iprc_exceptionality == "giftedness", FALSE))
+  own_yes <- if ("iprc_gifted" %in% colnames(students)) {
+    rlang::expr(coalesce(iprc_gifted == "yes", FALSE))
+  } else {
+    FALSE
+  }
+  students |>
+    mutate(
+      iprc_gifted = !!own_yes |
+        coalesce(iprc_exceptionality == "giftedness", FALSE)
+    )
 }
 
 # How many records have more than one yes among the 2021-22 yes/no IPRC columns (folded into multiple_exceptionalities, none in the real files checked).
 # `cells` has one row per cell with file_name, row_id, tidy_table, role, output_name and value (the labelled cells of the build).
 iprc_folded_records <- function(cells) {
   cells |>
-    filter(tidy_table == "students", role == "student", output_name %in% !!names(IPRC_YES_NO), value == "yes") |>
+    filter(
+      tidy_table == "students",
+      role == "student",
+      output_name %in% !!names(IPRC_YES_NO),
+      value == "yes"
+    ) |>
     count(file_name, row_id) |>
     filter(n > 1L) |>
     count() |>
@@ -321,8 +474,18 @@ with_iprc_reason <- function(reasons, students, has_iprc) {
     filter(is.na(iprc_exceptionality)) |>
     select(school_year, attempt_id) |>
     semi_join(has_iprc, by = "attempt_id") |>
-    anti_join(kept |> filter(column_name == "iprc_exceptionality") |> distinct(attempt_id), by = "attempt_id") |>
-    transmute(school_year, attempt_id, column_name = "iprc_exceptionality", reason = "missing_unknown")
+    anti_join(
+      kept |>
+        filter(column_name == "iprc_exceptionality") |>
+        distinct(attempt_id),
+      by = "attempt_id"
+    ) |>
+    transmute(
+      school_year,
+      attempt_id,
+      column_name = "iprc_exceptionality",
+      reason = "missing_unknown"
+    )
   union_all(kept, empty)
 }
 
@@ -334,12 +497,17 @@ with_iprc_reason <- function(reasons, students, has_iprc) {
 # and for -9 (`missing_unknown`). `answers`: attempt_id and response_na_reason (`none` for an answer).
 with_respondent_reasons <- function(answers) {
   answers |>
-    group_by(attempt_id) |>
-    mutate(answered = sum(if_else(response_na_reason == "none", 1L, 0L), na.rm = TRUE)) |>
-    ungroup() |>
+    mutate(
+      answered = sum(
+        if_else(response_na_reason == "none", 1L, 0L),
+        na.rm = TRUE
+      ),
+      .by = attempt_id
+    ) |>
     mutate(
       response_na_reason = if_else(
-        answered == 0L & response_na_reason %in% c("response_missing", "missing_unknown"),
+        answered == 0L &
+          response_na_reason %in% c("response_missing", "missing_unknown"),
         "not_a_respondent",
         response_na_reason
       )

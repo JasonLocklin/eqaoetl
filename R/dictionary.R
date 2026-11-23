@@ -7,14 +7,10 @@
 
 # The project folder: the nearest folder, from the working folder up, that holds _quarto.yml (the documents of dictionary/ and docs/ run one level below it).
 project_dir <- function() {
-  folder <- normalizePath(getwd(), winslash = "/")
-  for (up in 0:3) {
-    if (file.exists(file.path(folder, "_quarto.yml"))) {
-      return(folder)
-    }
-    folder <- dirname(folder)
-  }
-  normalizePath(getwd(), winslash = "/")
+  tryCatch(
+    rprojroot::find_root(rprojroot::has_file("_quarto.yml")),
+    error = \(e) normalizePath(getwd(), winslash = "/")
+  )
 }
 
 # The folder that holds the datasets of the flows: EQAO_DATA, else data_clean/ of the project. A relative path is relative to the

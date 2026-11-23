@@ -378,7 +378,9 @@ spec_ed_summary <- function() {
   rows <- board |>
     filter(group == "Spec Ed", grade != 10, year == latest_year, !is.na(change))
   if (nrow(rows) == 0) {
-    return("No change from the previous year is available for students receiving special education supports.")
+    return(
+      "No change from the previous year is available for students receiving special education supports."
+    )
   }
   paste0(
     "Among students receiving special education supports, the proportion meeting the provincial standard improved in ",

@@ -204,6 +204,7 @@ label_sets:                          # source token -> readable label. Quote Yes
   agreement:         {'1': strongly_disagree, '2': somewhat_disagree, '3': neither, '4': somewhat_agree, '5': strongly_agree, '9': response_missing}   # EQAO's text for digit 3 of Interest_ReadOwnTime says "Somewhat disagree" (copy slip, read as neither: inferred)
   agreement_3pt:     {'1': disagree, '2': not_sure, '3': agree, '9': response_missing}   # G3/G6 questionnaire
   frequency_3pt:     {'1': almost_never, '2': sometimes, '3': most_of_the_time, '9': response_missing}
+  frequency_3pt_access: {'1': never, '2': sometimes, '3': most_of_the_time, '9': response_missing}   # access_*: EQAO's wording of code 1 is "Never" in this year ("Almost never" from 2023-2024; docs/questions_for_eqao.md row 24)
   eligibility:       {'1': first_time_eligible, '2': previously_eligible}   # EQAO-stated (G10 definitions). The file name also says FTE or PE
   administration:    {Fall: fall, Winter: winter, Spring: spring, Overall: overall}   # Winter: G9 and G6 ISD (EQAO-stated)
   program_course:    {'1': academic, '2': applied, '3': locally_developed, '4': esl_eld, '5': other}   # P1-P5 subgroups use the same order
@@ -383,7 +384,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [R]
       - variable:
@@ -475,7 +476,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [W]
       - variable:
@@ -570,7 +571,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [M]
       - variable:
@@ -661,7 +662,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [R]
       - variable:
@@ -752,7 +753,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [W]
       - variable:
@@ -843,7 +844,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [M]
       - variable:
@@ -928,7 +929,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [R]
         subgroup: [F, M]
@@ -1047,7 +1048,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [W]
         subgroup: [F, M]
@@ -1166,7 +1167,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [M]
         subgroup: [F, M]
@@ -1285,7 +1286,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [R]
         subgroup: [F, M]
@@ -1404,7 +1405,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [W]
         subgroup: [F, M]
@@ -1523,7 +1524,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [M]
         subgroup: [F, M]
@@ -1648,7 +1649,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [R]
       - variable:
@@ -1740,7 +1741,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [W]
       - variable:
@@ -1835,7 +1836,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [M]
       - variable:
@@ -1926,7 +1927,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [R]
       - variable:
@@ -2017,7 +2018,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [W]
       - variable:
@@ -2108,7 +2109,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [M]
       - variable:
@@ -2193,7 +2194,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [R]
         subgroup: [F, M]
@@ -2312,7 +2313,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [W]
         subgroup: [F, M]
@@ -2431,7 +2432,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [cnt]
         subject: [M]
         subgroup: [F, M]
@@ -2550,7 +2551,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [R]
         subgroup: [F, M]
@@ -2669,7 +2670,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [W]
         subgroup: [F, M]
@@ -2788,7 +2789,7 @@ columns:
           - Access_Tablet
           - Access_Smartphone
         category: ['1', '2', '3', '9']
-        labels: frequency_3pt
+        labels: frequency_3pt_access
         stat: [pct]
         subject: [M]
         subgroup: [F, M]

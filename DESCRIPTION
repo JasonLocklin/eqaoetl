@@ -1,0 +1,37 @@
+Package: eqao_deliverable
+Title: Tidy EQAO Results From the Files EQAO Provides
+Version: 0.7.0
+Description: Quarto documents that read the EQAO files of a school board
+    into a tidy, self-documenting dataset (parquet and DuckDB). This folder
+    is not an installable package: the file lists the R version and the
+    packages the documents need (with the minimum version where the code needs one,
+    for example `.by =` needs dplyr 1.1.0), and R/pre_render.R installs what is missing or too old.
+Depends:
+    R (>= 4.3.0)
+Encoding: UTF-8
+Imports: 
+    arrow,
+    DBI,
+    dbplyr (>= 2.4.0),
+    digest,
+    dplyr (>= 1.1.0),
+    duckdb,
+    fs,
+    ggplot2,
+    ggrepel,
+    gt,
+    jsonlite,
+    knitr,
+    purrr,
+    readr,
+    rlang,
+    rmarkdown,
+    rprojroot,
+    scales,
+    stringr,
+    tibble,
+    tidyr,
+    tidyverse,
+    yaml
+Suggests: 
+    testthat

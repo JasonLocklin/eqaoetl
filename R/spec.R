@@ -22,6 +22,7 @@ REQUIRED_KEYS <- c(
   "subgroups",
   "rollup_categories",
   "no_value_labels",
+  "result_tokens",
   "dictionary"
 )
 
@@ -33,8 +34,21 @@ TIDY_KEYS <- c(
   "subgroups",
   "rollup_categories",
   "no_value_labels",
+  "result_tokens",
   "dictionary",
   "analysis_tables"
+)
+
+# The keys a year's spec may have besides the required ones: the linter reports any other key, which is most likely a misspelt one.
+OPTIONAL_KEYS <- c(
+  "student_fields",
+  "subjects",
+  "label_order",
+  "no_value_tokens",
+  "source_text",
+  "windows",
+  "registered_count_rule",
+  "ignore"
 )
 
 # Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml, which sits in the same

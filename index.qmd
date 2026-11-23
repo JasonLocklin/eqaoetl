@@ -51,7 +51,15 @@ if (is.na(flow)) {
       name != "dictionary"
     )
   groups <- list(
-    `Figures: start here` = c("results", "results_by_group", "levels", "levels_by_group", "participation", "assessments", "profile"),
+    `Figures: start here` = c(
+      "results",
+      "results_by_group",
+      "levels",
+      "levels_by_group",
+      "participation",
+      "assessments",
+      "profile"
+    ),
     Questionnaires = c("questionnaire", "questionnaire_by_group"),
     `Strands and skills` = c("strands", "strands_by_group"),
     Cohorts = c("cohorts", "cohort_results", "cohort_transitions"),

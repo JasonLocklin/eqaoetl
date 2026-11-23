@@ -144,7 +144,12 @@ lint_file <- function(path, previous_path = NULL) {
   if (inherits(spec, "error")) {
     return(finding("error", "yaml", path, conditionMessage(spec)))
   }
-  previous <- if (!is.null(previous_path)) read_spec(previous_path)
+  previous <- if (!is.null(previous_path)) {
+    tryCatch(read_spec(previous_path), error = \(e) e)
+  }
+  if (inherits(previous, "error")) {
+    return(finding("error", "yaml", previous_path, conditionMessage(previous)))
+  }
   lint_spec(spec, previous)
 }
 
@@ -160,14 +165,26 @@ lint_spec <- function(spec, previous = NULL) {
     ))
   }
   bind_rows(
-    check_year(spec),
-    check_regexes(spec),
-    check_file_rules(spec),
-    check_ignore_reasons(spec),
-    check_column_blocks(spec),
-    check_label_sets(spec),
-    check_dictionary(spec),
-    if (!is.null(previous)) diff_notes(spec, previous)
+    guard("year", "school_year/file_year", check_year(spec)),
+    guard("keys", "spec", check_top_level_keys(spec)),
+    guard("regexes", "spec", check_regexes(spec)),
+    guard("file rules", "spec", check_file_rules(spec)),
+    guard("ignore", "spec", check_ignore_reasons(spec)),
+    guard("column blocks", "spec", check_column_blocks(spec)),
+    guard("label sets", "spec", check_label_sets(spec)),
+    guard("dictionary", "spec", check_dictionary(spec)),
+    if (!is.null(previous)) guard("notes", "spec", diff_notes(spec, previous))
+  )
+}
+
+# A top-level key that is neither required, nor from tidy.yaml, nor one of the optional ones is most likely a misspelling.
+check_top_level_keys <- function(spec) {
+  stray <- setdiff(names(spec), c(REQUIRED_KEYS, TIDY_KEYS, OPTIONAL_KEYS))
+  finding(
+    rep("error", length(stray)),
+    rep("keys", length(stray)),
+    stray,
+    "not a key of a year's spec"
   )
 }
 

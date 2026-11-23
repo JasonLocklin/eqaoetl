@@ -18,6 +18,8 @@ subgroups: {A1: accommodated_iep_only, A2: accommodated_iep_and_iprc, P1: academ
 
 rollup_categories: [L34, B34, Part]   # categories that are the total of their siblings (level 3 or 4, below level 3, with an achievement level): adding up one indicator's categories must leave them out
 
+result_tokens: {'N/R': not_reported, 'S. R.': not_reported, 'N/D': no_data, 'A/D': no_data, '<1%': below_one_percent, '<1 %': below_one_percent, 'N/A': not_applicable, 'n/a': not_applicable, 'S. O.': not_applicable, '-': not_applicable}   # what EQAO writes in a value column in place of a number (English and French), and the reason stage 2 keeps. Any other text that is not a number is an error
+
 no_value_labels: [missing_unknown, missing, no_data, no_information, no_information_or_not_fully_participating, not_applicable, not_administered, response_missing, blank_or_ambiguous]   # in every label set
 
 dictionary:
@@ -79,7 +81,7 @@ dictionary:
       funding_type: 'EQAO''s FundingType of the organisation: public, private (inspected or non-inspected), provincial_school, other, or public_and_provincial_school (the province''s row, code `1 & 3`).'
       language: 'Language of the file, EQAO''s Language column: english or french. Part of the key, so English and French rows of one organisation do not collide.'
       record_status: 'Record-level message code from EQAO''s Suppressed column: results_provided, withheld_for_privacy (every number of the record is withheld, not the same as release suppressed) or did_not_participate.'
-      school_level: 'School level of the questionnaire respondents (TQ and PQ). EQAO does not document the values, so they are source tokens. `none` where it does not apply, never empty.'
+      school_level: 'School level of the questionnaire respondents (TQ and PQ): elementary or secondary (EQAO''s SchoolLevel, undocumented by EQAO, the values are as the real files spell them). `none` where it does not apply, never empty.'
       grade: 'Grade of the population where the file carries one (Grade 3 and 6 main files, TQ and PQ). `none` where it does not apply, never empty. For the grade of an achievement result use assessment.'
       eligibility: 'Grade 10 only: whether the students were first-time or previously eligible (EQAO''s Eligibility). `none` where it does not apply, never empty.'
       administration: 'Grade 10 only: the fall, spring or overall administration (EQAO''s Administration). `none` where it does not apply, never empty. `overall` is the whole-year figure that reports usually show. Fall and spring are not parts of overall: a student who wrote in both counts in both and once in overall (EQAO reports the best result), so fall plus spring can exceed overall, and a school''s fall or spring figure can even be a few students above its overall one (observed in the real data, 4 school-years of 5).'
@@ -94,7 +96,7 @@ dictionary:
       category_code: 'EQAO''s token for category, as written in the source column name (L4, Yes, 1). Empty where category is none. Filter on category: the token of one meaning differs between files and years.'
       category_order: 'Position of category on its scale, so ordered values sort in order (level 0 to 4, agreement 1 to 5, time in Canada, years before). Empty for categories with no order (totals, yes/no, no_data). Sort and compare on this, never on the category text.'
       is_rollup: '1 for a category (or from_category) that is the total of its sibling categories (level_3_or_4, below_level_3, with_achievement_level), else 0. Leave these out when adding the categories of one indicator, or the students count twice.'
-      count: 'Number of students (or respondents, or schools, as the indicator says). A whole number.'
+      count: 'Number of students (or respondents, or schools, as the indicator says). A whole number, empty where count_na_reason says why. A school''s withheld count is empty beside a present board figure, so a sum over schools is too low: use the board''s own row (org_level) for a board total.'
       count_na_reason: 'Why count is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent (<1%, a percent under 0.5), not_applicable (N/A: the measure does not apply to this row), or not_in_source (EQAO publishes no such number for this cell). None when the value is present. Never empty.'
       percent: 'The percent EQAO publishes for the cell, from 0 to 100. Its base is the fully participating students (the Grade 10 outcome too, in every year: observed in EQAO''s open data, although EQAO''s workbook wording before 2023-2024 says eligible students).'
       percent_na_reason: 'Why percent is empty: not_reported (EQAO withheld it, N/R), no_data (N/D), below_one_percent (<1%, a percent under 0.5), not_applicable (N/A: the measure does not apply to this row), or not_in_source (EQAO publishes no such number for this cell). None when the value is present. Never empty.'
@@ -385,7 +387,7 @@ analysis_tables:
     columns:
       respondent: 'Who answered: student, teacher or principal.'
       subject: 'The subject population of the answer (Grades 3 and 6: reading, writing or mathematics, the test the student wrote). `none` otherwise.'
-      grade_taught: 'Teacher questionnaire only: the grades the teacher teaches (Grades 1-3, Grades 4-6, Grades 7-8, Grades 9-12 as the files spell them). `none` otherwise.'
+      grade_taught: 'Teacher questionnaire only: the assessment the teacher''s questionnaire is for: grade_3, grade_6, grade_9 or osslt (EQAO''s Grade column of the teacher files). `none` otherwise.'
       school_level: 'Principal questionnaire only: the level of the principal''s school. `none` otherwise.'
       question: 'The question or statement, named as in the spec (one spelling per concept across years).'
       response: 'The answer, as the readable label of EQAO''s response code (agree, not_sure, strongly_agree, response_missing, ...).'

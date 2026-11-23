@@ -94,9 +94,18 @@ show_columns <- function(object, dictionary) {
 # A text column with at most this many different values has its values listed.
 LEVEL_LIMIT <- 40
 
+# In a student table a value held by fewer rows than this is not listed: a rare value may identify a student.
+STUDENT_MIN_ROWS <- 5
+
 # The values of the text columns that have few: one row per column, the values in the order of `<column>_order` where the table has it,
-# else alphabetically. Says which text columns have more values than that (names, ids, file names) and are not listed.
-show_levels <- function(con, table, dictionary, skip = character()) {
+# else alphabetically. A value held by fewer than `min_rows` rows is left out (the student tables, where a rare value may identify a student). Says which text columns have more values than that (names, ids, file names) and are not listed.
+show_levels <- function(
+  con,
+  table,
+  dictionary,
+  skip = character(),
+  min_rows = 0
+) {
   # personal columns are never listed, whatever their number of values
   personal <- c(
     "eqao_yearly_student_id",
@@ -123,19 +132,24 @@ show_levels <- function(con, table, dictionary, skip = character()) {
     return(invisible())
   }
   quoted <- DBI::dbQuoteIdentifier(con, columns$column_name)
+  # each count stops at LEVEL_LIMIT + 1 different values, so a column of ids is not counted in full
   counts <- DBI::dbGetQuery(
     con,
     str_c(
       "select ",
       str_c(
-        "count(distinct ",
+        "(select count(*) from (select distinct ",
         quoted,
-        ") as c",
+        " from ",
+        DBI::dbQuoteIdentifier(con, table),
+        " where ",
+        quoted,
+        " is not null limit ",
+        LEVEL_LIMIT + 1,
+        ")) as c",
         seq_along(quoted),
         collapse = ", "
-      ),
-      " from ",
-      DBI::dbQuoteIdentifier(con, table)
+      )
     )
   )
   few <- columns$column_name[unlist(counts) <= LEVEL_LIMIT & unlist(counts) > 0]
@@ -150,7 +164,9 @@ show_levels <- function(con, table, dictionary, skip = character()) {
       DBI::dbQuoteIdentifier(con, table),
       " where ",
       q,
-      " is not null group by all order by ",
+      " is not null group by all having count(*) >= ",
+      min_rows,
+      " order by ",
       if (order_column %in% dictionary$column_name[dictionary$name == table]) {
         str_c(
           "min(",
@@ -165,11 +181,23 @@ show_levels <- function(con, table, dictionary, skip = character()) {
       shown_first <- c("province", "board", "school")
       levels <- c(intersect(shown_first, levels), setdiff(levels, shown_first))
     }
-    str_c("`", levels, "`", collapse = ", ")
+    if (length(levels) == 0) {
+      "none held by enough rows"
+    } else {
+      str_c("`", levels, "`", collapse = ", ")
+    }
   })
   if (length(few)) {
     tibble(column = str_c("`", few, "`"), `values, in order` = listed) |>
       md_table(c(24, 76))
+  }
+  if (min_rows > 0 && length(few)) {
+    cat(
+      "\nA value held by fewer than ",
+      min_rows,
+      " rows is not listed.\n",
+      sep = ""
+    )
   }
   if (length(many)) {
     cat(

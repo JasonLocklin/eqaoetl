@@ -259,7 +259,10 @@ report_school <- report_results |>
   filter(
     !str_detect(
       school_name,
-      regex("adult|continuing|alternative|virtual|e-learning", ignore_case = TRUE)
+      regex(
+        "adult|continuing|alternative|virtual|e-learning",
+        ignore_case = TRUE
+      )
     )
   ) |>
   count(school_mident, school_name, name = "years") |>
@@ -296,12 +299,17 @@ report_results |>
     names_to = "organisation",
     values_to = "percent"
   ) |>
-  mutate(organisation = fct_relevel(organisation, "province", "board", "school")) |>
+  mutate(
+    organisation = fct_relevel(organisation, "province", "board", "school")
+  ) |>
   ggplot(aes(organisation, percent)) +
   geom_col() +
   facet_wrap(vars(measure)) +
   labs(
-    title = str_c("Share of students who met the standard, ", report_school$school_name),
+    title = str_c(
+      "Share of students who met the standard, ",
+      report_school$school_name
+    ),
     x = NULL,
     y = "Percent of students"
   )
@@ -339,8 +347,14 @@ levels |>
     values_to = "percent"
   ) |>
   drop_na(percent) |> # a percent under 1 is withheld by EQAO and is a gap, not a zero
-  mutate(organisation = fct_relevel(organisation, "school", "board", "province")) |>
-  ggplot(aes(fct_reorder(outcome, outcome_order), percent, fill = organisation)) +
+  mutate(
+    organisation = fct_relevel(organisation, "school", "board", "province")
+  ) |>
+  ggplot(aes(
+    fct_reorder(outcome, outcome_order),
+    percent,
+    fill = organisation
+  )) +
   geom_col(position = "dodge") +
   facet_wrap(vars(measure)) +
   labs(
@@ -391,8 +405,17 @@ report_results |>
   ) |>
   collect() |>
   label_measure() |>
-  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
-  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
+  pivot_longer(
+    c(board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
+  ggplot(aes(
+    school_year,
+    percent,
+    colour = organisation,
+    group = organisation
+  )) +
   geom_line() +
   geom_point() +
   facet_wrap(vars(measure)) +
@@ -426,11 +449,20 @@ report_results |>
   ) |>
   collect() |>
   label_measure() |>
-  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  pivot_longer(
+    c(board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
   pivot_wider(names_from = school_year, values_from = percent) |>
   mutate(Change = .data[[latest]] - .data[[previous]]) |>
   arrange(measure, organisation) |>
-  select(Measure = measure, Organisation = organisation, all_of(c(previous, latest)), Change) |>
+  select(
+    Measure = measure,
+    Organisation = organisation,
+    all_of(c(previous, latest)),
+    Change
+  ) |>
   knitr::kable(digits = 1)
 ```
 
@@ -457,8 +489,15 @@ report_results |>
     names_to = "organisation",
     values_to = "percent"
   ) |>
-  mutate(organisation = fct_relevel(organisation, "school", "board", "province")) |>
-  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
+  mutate(
+    organisation = fct_relevel(organisation, "school", "board", "province")
+  ) |>
+  ggplot(aes(
+    school_year,
+    percent,
+    colour = organisation,
+    group = organisation
+  )) +
   geom_line() +
   geom_point() +
   facet_wrap(vars(measure)) +
@@ -495,7 +534,11 @@ results_by_group |>
   ) |>
   collect() |>
   label_measure() |>
-  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  pivot_longer(
+    c(board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
   drop_na(percent) |>
   ggplot(aes(subgroup, percent, fill = organisation)) +
   geom_col(position = "dodge") +
@@ -551,8 +594,17 @@ results |>
     province = province_met_standard_percent
   ) |>
   collect() |>
-  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
-  ggplot(aes(school_year, percent, colour = organisation, group = organisation)) +
+  pivot_longer(
+    c(board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
+  ggplot(aes(
+    school_year,
+    percent,
+    colour = organisation,
+    group = organisation
+  )) +
   geom_line() +
   geom_point() +
   facet_wrap(vars(eligibility)) +
@@ -613,7 +665,10 @@ secondary_school <- results |>
   filter(
     !str_detect(
       school_name,
-      regex("adult|continuing|alternative|virtual|e-learning", ignore_case = TRUE)
+      regex(
+        "adult|continuing|alternative|virtual|e-learning",
+        ignore_case = TRUE
+      )
     )
   ) |>
   count(school_mident, school_name, name = "years") |>
@@ -1028,7 +1083,10 @@ school_g9 |>
   head(15) |>
   select(school_name, met_standard_percent) |>
   collect() |>
-  ggplot(aes(fct_reorder(school_name, met_standard_percent), met_standard_percent)) +
+  ggplot(aes(
+    fct_reorder(school_name, met_standard_percent),
+    met_standard_percent
+  )) +
   geom_col() +
   coord_flip() +
   labs(
@@ -1102,7 +1160,10 @@ school_g9 |>
   filter(!is.na(met_standard_percent), !is.na(province_met_standard_percent)) |>
   summarise(
     share_at_or_above = 100 *
-      mean(if_else(met_standard_percent >= province_met_standard_percent, 1, 0), na.rm = TRUE),
+      mean(
+        if_else(met_standard_percent >= province_met_standard_percent, 1, 0),
+        na.rm = TRUE
+      ),
     schools = n(),
     .by = school_year
   ) |>
@@ -1179,9 +1240,17 @@ results_by_group |>
     group_type == "gender",
     school_year == latest
   ) |>
-  select(subgroup, board = met_standard_percent, province = province_met_standard_percent) |>
+  select(
+    subgroup,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
   collect() |>
-  pivot_longer(c(board, province), names_to = "organisation", values_to = "percent") |>
+  pivot_longer(
+    c(board, province),
+    names_to = "organisation",
+    values_to = "percent"
+  ) |>
   pivot_wider(names_from = subgroup, values_from = percent) |>
   mutate(gap = female - male) |>
   knitr::kable()
@@ -1195,7 +1264,10 @@ results_by_group |>
   select(group_type, subgroup, met_standard_percent) |>
   collect() |>
   drop_na(met_standard_percent) |>
-  ggplot(aes(fct_reorder(subgroup, met_standard_percent), met_standard_percent)) +
+  ggplot(aes(
+    fct_reorder(subgroup, met_standard_percent),
+    met_standard_percent
+  )) +
   geom_col() +
   coord_flip() +
   labs(
@@ -1288,7 +1360,14 @@ profile |>
     school_year == latest,
     characteristic %in% c("gender", "born_outside_canada", "first_language")
   ) |>
-  select(characteristic, value, count, percent, percent_na_reason, base_count) |>
+  select(
+    characteristic,
+    value,
+    count,
+    percent,
+    percent_na_reason,
+    base_count
+  ) |>
   arrange(characteristic, value) |>
   collect() |>
   knitr::kable()
@@ -1297,7 +1376,12 @@ profile |>
 ## 38. How long have Grade 9 students been in Canada?
 
 ```{r}
-time_in_canada <- c("under_1_year", "1_to_under_3_years", "3_or_more_years", "no_data")
+time_in_canada <- c(
+  "under_1_year",
+  "1_to_under_3_years",
+  "3_or_more_years",
+  "no_data"
+)
 
 profile |>
   filter(
@@ -1375,7 +1459,11 @@ results |>
 
 ```{r}
 assessments |>
-  filter(org_level == "board", board_mident == board_id, school_year == latest) |>
+  filter(
+    org_level == "board",
+    board_mident == board_id,
+    school_year == latest
+  ) |>
   select(
     assessment,
     eligibility,
@@ -1414,7 +1502,10 @@ questionnaire |>
   filter(parts == 2) |>
   collect() |>
   mutate(
-    respondents = str_squish(str_c(respondent, if_else(grade_taught == "none", "", grade_taught)))
+    respondents = str_squish(str_c(
+      respondent,
+      if_else(grade_taught == "none", "", grade_taught)
+    ))
   ) |>
   ggplot(aes(question, agree, fill = respondents)) +
   geom_col(position = "dodge") +
@@ -1441,7 +1532,13 @@ questionnaire |>
     school_year == latest,
     question == "feel_belong_at_school"
   ) |>
-  select(response, count, board = percent, province = province_percent, respondents_count) |>
+  select(
+    response,
+    count,
+    board = percent,
+    province = province_percent,
+    respondents_count
+  ) |>
   collect() |>
   knitr::kable()
 ```
@@ -1484,7 +1581,11 @@ strands |>
   ) |>
   select(strand, strand_kind, avg_pct_correct) |>
   collect() |>
-  ggplot(aes(fct_reorder(strand, avg_pct_correct), avg_pct_correct, fill = strand_kind)) +
+  ggplot(aes(
+    fct_reorder(strand, avg_pct_correct),
+    avg_pct_correct,
+    fill = strand_kind
+  )) +
   geom_col() +
   coord_flip() +
   labs(
@@ -1597,10 +1698,13 @@ cohort_transitions |>
     cohort == "G6_G9",
     school_year == latest,
     to_outcome %in% c("level_3", "level_4"),
-    (org_level == "province") | (org_level == "board" & board_mident == board_id)
+    (org_level == "province") |
+      (org_level == "board" & board_mident == board_id)
   ) |>
   summarise(
-    share_level_3_or_4_in_grade_9 = 100 * sum(count, na.rm = TRUE) / max(from_count, na.rm = TRUE),
+    share_level_3_or_4_in_grade_9 = 100 *
+      sum(count, na.rm = TRUE) /
+      max(from_count, na.rm = TRUE),
     withheld = sum(if_else(is.na(count), 1L, 0L)),
     .by = c(org_level, from_outcome)
   ) |>
@@ -1735,7 +1839,10 @@ public_results |>
   filter(school_year == latest) |>
   summarise(
     withheld = 100 *
-      mean(if_else(met_standard_percent_na_reason == "not_reported", 1, 0), na.rm = TRUE),
+      mean(
+        if_else(met_standard_percent_na_reason == "not_reported", 1, 0),
+        na.rm = TRUE
+      ),
     .by = assessment
   ) |>
   collect() |>
@@ -1911,6 +2018,10 @@ columns_of_results$column_description[
 reading, writing, mathematics and overall). Attempts that do not count are in `student_other_attempts`, with the same columns. Examples 73 to 78 count students the way EQAO does.
 
 ```{r}
+# `level_order` counts the levels: below_level_1 = 0, level_1 = 1 ... level_4 = 4 (see the dictionary of `student_results`).
+# The provincial standard is level 3, so `level_order >= at_standard` is "level 3 or 4".
+at_standard <- 3
+
 g9_math <- student_results |>
   filter(
     assessment == "G9",
@@ -1952,7 +2063,8 @@ g9_math |>
   filter(!is.na(level)) |>
   summarise(
     students = n(),
-    share_level_3_or_4 = 100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
+    share_level_3_or_4 = 100 *
+      mean(if_else(level_order >= at_standard, 1, 0), na.rm = TRUE),
     .by = gender
   ) |>
   collect() |>
@@ -1973,7 +2085,10 @@ g9_math |>
   filter(!is.na(level)) |>
   summarise(
     students = n(),
-    share_level_3_or_4 = round(100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE), 1),
+    share_level_3_or_4 = round(
+      100 * mean(if_else(level_order >= at_standard, 1, 0), na.rm = TRUE),
+      1
+    ),
     .by = c(iep, language_learner)
   ) |>
   arrange(iep, language_learner) |>
@@ -1987,7 +2102,11 @@ g9_math |>
 
 ```{r}
 students |>
-  filter(assessment == "G9", school_year == latest, administration == "spring") |>
+  filter(
+    assessment == "G9",
+    school_year == latest,
+    administration == "spring"
+  ) |>
   count(school_name, gender) |>
   collect() |>
   mutate(gender = replace_na(gender, "not recorded")) |>
@@ -2014,7 +2133,12 @@ student_results |>
   ) |>
   drop_na(G36, G9) |>
   count(grade_6_level = G36, grade_9_level = G9) |>
-  pivot_wider(names_from = grade_9_level, values_from = n, names_prefix = "g9_level_", values_fill = 0) |>
+  pivot_wider(
+    names_from = grade_9_level,
+    values_from = n,
+    names_prefix = "g9_level_",
+    values_fill = 0
+  ) |>
   arrange(grade_6_level) |>
   knitr::kable()
 ```
@@ -2112,7 +2236,11 @@ is in a published figure, so nobody has to apply the rule: `counts_in_overall_fu
 ```{r}
 student_results |>
   filter(school_year == latest, subject != "overall") |>
-  count(assessment, counts_in_overall_fully_participating, counts_in_overall_registered) |>
+  count(
+    assessment,
+    counts_in_overall_fully_participating,
+    counts_in_overall_registered
+  ) |>
   arrange(assessment, desc(counts_in_overall_fully_participating)) |>
   collect() |>
   knitr::kable()
@@ -2128,7 +2256,9 @@ rebuilt <- student_results |>
     counts_in_overall_fully_participating,
     is.na(eligibility_status) | eligibility_status == "first_time_eligible"
   ) |>
-  mutate(assessment = if_else(assessment == "G36", paste0("G", grade), assessment)) |>
+  mutate(
+    assessment = if_else(assessment == "G36", paste0("G", grade), assessment)
+  ) |>
   count(assessment, school_mident, subject, name = "counted") |>
   collect()
 published <- results |>
@@ -2140,12 +2270,21 @@ published <- results |>
     subject != "overall",
     !is.na(fully_participating_count)
   ) |>
-  select(assessment, school_mident, subject, published = fully_participating_count) |>
+  select(
+    assessment,
+    school_mident,
+    subject,
+    published = fully_participating_count
+  ) |>
   collect()
 published |>
   left_join(rebuilt, by = c("assessment", "school_mident", "subject")) |>
   mutate(counted = coalesce(counted, 0L)) |>
-  summarise(school_subjects = n(), same_as_published = sum(counted == published), .by = assessment) |>
+  summarise(
+    school_subjects = n(),
+    same_as_published = sum(counted == published),
+    .by = assessment
+  ) |>
   arrange(assessment) |>
   knitr::kable()
 ```
@@ -2157,7 +2296,11 @@ and Grade 9 of 2023-2024. `filter(counts_in_overall_registered)` therefore drops
 ```{r}
 student_results |>
   filter(subject != "overall") |>
-  count(school_year, counts_in_overall_registered_na_reason, counts_in_overall_registered) |>
+  count(
+    school_year,
+    counts_in_overall_registered_na_reason,
+    counts_in_overall_registered
+  ) |>
   arrange(school_year) |>
   collect() |>
   knitr::kable()
@@ -2170,13 +2313,22 @@ and `counts_as_fully_participating_any_subject`. Filter on the registered column
 
 ```{r}
 students |>
-  filter(assessment == "G9", school_year == latest, counts_as_registered_any_subject) |>
+  filter(
+    assessment == "G9",
+    school_year == latest,
+    counts_as_registered_any_subject
+  ) |>
   summarise(
     registered = n(),
-    fully_participating = sum(if_else(counts_as_fully_participating_any_subject, 1L, 0L), na.rm = TRUE),
+    fully_participating = sum(
+      if_else(counts_as_fully_participating_any_subject, 1L, 0L),
+      na.rm = TRUE
+    ),
     .by = gender
   ) |>
-  mutate(participation_rate = round(100 * fully_participating / registered, 1)) |>
+  mutate(
+    participation_rate = round(100 * fully_participating / registered, 1)
+  ) |>
   arrange(gender) |>
   collect() |>
   knitr::kable()
@@ -2205,11 +2357,21 @@ The levels of the students, one result each:
 
 ```{r}
 student_results |>
-  filter(assessment == "G9", subject == "mathematics", best_sitting, !is.na(level)) |>
+  filter(
+    assessment == "G9",
+    subject == "mathematics",
+    best_sitting,
+    !is.na(level)
+  ) |>
   count(school_year, level, level_order) |>
   collect() |>
   arrange(school_year, level_order) |>
-  pivot_wider(id_cols = c(level, level_order), names_from = school_year, values_from = n, values_fill = 0) |>
+  pivot_wider(
+    id_cols = c(level, level_order),
+    names_from = school_year,
+    values_from = n,
+    values_fill = 0
+  ) |>
   knitr::kable()
 ```
 
@@ -2223,13 +2385,26 @@ included sitting of the administration, so they come from both tables, through `
 sittings <- union_all(
   student_results |>
     filter(assessment == "G10") |>
-    select(school_year, eligibility_status, administration, counts_in_administration_fully_participating),
+    select(
+      school_year,
+      eligibility_status,
+      administration,
+      counts_in_administration_fully_participating
+    ),
   student_other_attempts |>
     filter(assessment == "G10") |>
-    select(school_year, eligibility_status, administration, counts_in_administration_fully_participating)
+    select(
+      school_year,
+      eligibility_status,
+      administration,
+      counts_in_administration_fully_participating
+    )
 )
 mine <- sittings |>
-  filter(counts_in_administration_fully_participating, eligibility_status == "first_time_eligible") |>
+  filter(
+    counts_in_administration_fully_participating,
+    eligibility_status == "first_time_eligible"
+  ) |>
   count(school_year, administration, name = "counted") |>
   collect()
 published_g10 <- results |>
@@ -2257,10 +2432,16 @@ this one), `not_a_respondent` a student who answered none.
 
 ```{r}
 answers <- student_results |>
-  filter(assessment == "G9", subject == "mathematics", school_year == latest, counts_in_overall_fully_participating) |>
+  filter(
+    assessment == "G9",
+    subject == "mathematics",
+    school_year == latest,
+    counts_in_overall_fully_participating
+  ) |>
   select(attempt_id) |>
   inner_join(
-    student_answers |> filter(question == "feel_belong_at_school", school_year == latest),
+    student_answers |>
+      filter(question == "feel_belong_at_school", school_year == latest),
     by = "attempt_id"
   ) |>
   count(response, response_na_reason) |>
@@ -2287,7 +2468,13 @@ questionnaire |>
   full_join(
     answers |>
       filter(response_na_reason %in% c("none", "response_missing")) |>
-      mutate(response = if_else(response_na_reason == "response_missing", "response_missing", response)) |>
+      mutate(
+        response = if_else(
+          response_na_reason == "response_missing",
+          "response_missing",
+          response
+        )
+      ) |>
       select(response, from_students = n),
     by = "response"
   ) |>
