@@ -19,7 +19,7 @@
 
 # A value as a quoted SQL string, and a name as a quoted SQL identifier.
 sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
-sql_name <- \(x) str_c('"', x, '"')
+sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 
 # ---- the tables built from other tables -----------------------------------------------------------
 

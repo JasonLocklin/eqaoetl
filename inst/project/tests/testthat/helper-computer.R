@@ -85,8 +85,3 @@ raw_names <- function(paths) {
     ignore.case = TRUE
   )
 }
-
-# The packages of `packages` that are not installed.
-not_installed <- function(packages) {
-  packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
-}

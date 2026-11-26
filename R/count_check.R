@@ -6,7 +6,7 @@
 # In the second, an enforced published figure has no rebuilt row at all.
 # The check lists every figure it does not compare, with its cause (skipped_counts()).
 # These are small functions on lazy (dbplyr) or ordinary tables. _02_tidy.qmd calls `count_check()` where the student tables exist (the public flow has none and skips it).
-# They need dplyr, tidyr, stringr and tibble, and `finding()` (R/lint.R).
+# They need dplyr, tidyr, stringr and tibble, and `flag()` (R/build.R).
 
 # The share of schools that must agree exactly (an enforced figure below it is an error). The user's choice, 2026-10-27: safer than "any difference", for a
 # board whose files have not been seen. A board whose students EQAO counts the same way gets 100%.
@@ -223,23 +223,20 @@ skipped_findings <- function(skipped) {
     if_else(skipped$scope == "administration", ", fall and spring", ""),
     ")"
   )
-  stops <- skipped$enforced
+  figures <- tibble(what, cause = skipped$cause, enforced = skipped$enforced)
   bind_rows(
-    finding(
-      rep("error", sum(stops)),
-      rep("count_model", sum(stops)),
-      what[stops],
-      str_c(
-        "EQAO publishes this figure and the student tables have no row for it (",
-        skipped$cause[stops],
-        "): the counting columns cannot be checked, so the build stops"
-      )
+    flag(
+      "count_model",
+      filter(figures, enforced),
+      "{what}",
+      "EQAO publishes this figure and the student tables have no row for it ({cause}): the counting columns cannot be checked, so the build stops"
     ),
-    finding(
-      rep("note", sum(!stops)),
-      rep("count_model", sum(!stops)),
-      what[!stops],
-      str_c("not compared (", skipped$cause[!stops], ")")
+    flag(
+      "count_model",
+      filter(figures, !enforced),
+      "{what}",
+      "not compared ({cause})",
+      "note"
     )
   )
 }
@@ -305,22 +302,22 @@ count_check_findings <- function(summary, min_share = COUNT_CHECK_MIN_SHARE) {
   stops <- text |> filter(enforced, below_cutoff)
   reports <- text |> filter(!enforced, share_exact < 1)
   bind_rows(
-    finding(
-      rep("error", nrow(stops)),
-      rep("count_model", nrow(stops)),
-      stops$what,
+    flag(
+      "count_model",
+      stops,
+      "{what}",
       str_c(
-        stops$how,
-        ", below the ",
+        "{how}, below the ",
         sprintf("%.0f%%", 100 * min_share),
         " that must agree exactly: the counting columns do not rebuild this published figure for this board"
       )
     ),
-    finding(
-      rep("note", nrow(reports)),
-      rep("count_model", nrow(reports)),
-      reports$what,
-      str_c(reports$how, "; reported, not enforced")
+    flag(
+      "count_model",
+      reports,
+      "{what}",
+      "{how}; reported, not enforced",
+      "note"
     )
   )
 }

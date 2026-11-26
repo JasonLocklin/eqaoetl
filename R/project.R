@@ -1,0 +1,157 @@
+# The Quarto project of the package (inst/project) copied into a folder of your own, kept up to date, and the spec files the documents read.
+#   eqao_project("C:/EQAO")                    a new project: the documents and pages, without the specs (they are read from the package)
+#   eqao_project("C:/EQAO", copy_spec = TRUE)  the same, with a copy of every spec in spec/ to edit
+#   eqao_update("C:/EQAO")                     after the package was updated: the files you did not edit are replaced, an edited one gets a .new beside it
+
+# The list of the files eqao_project() copied: their path in the project, `md5` (the file as copied, to see an edit), `shipped` (the package's
+# file at the last copy or update, to see that the package changed), and the package version.
+MANIFEST <- "_eqaoetl.csv"
+
+# The files the package ships for a project: `file` (path in the project) and `from` (where it is installed). With `spec`, also the spec files
+# of those names (or every one, `TRUE`) as spec/<name>.
+shipped_files <- function(spec = FALSE) {
+  template <- system.file("project", package = "eqaoetl", mustWork = TRUE)
+  files <- list.files(template, recursive = TRUE, all.files = TRUE)
+  # the package cannot hold a file named .gitignore: it ships as gitignore
+  out <- tibble::tibble(file = sub("^gitignore$", ".gitignore", files), from = file.path(template, files))
+  specs <- list.files(system.file("spec", package = "eqaoetl", mustWork = TRUE), full.names = TRUE)
+  if (!isFALSE(spec)) {
+    specs <- if (isTRUE(spec)) specs else specs[basename(specs) %in% spec]
+    out <- bind_rows(out, tibble::tibble(file = file.path("spec", basename(specs)), from = specs))
+  }
+  out
+}
+
+md5 <- function(paths) unname(tools::md5sum(paths))
+
+write_manifest <- function(path, file, md5, shipped = md5) {
+  version <- as.character(utils::packageVersion("eqaoetl"))
+  utils::write.csv(tibble::tibble(file, md5, shipped, version), file.path(path, MANIFEST), row.names = FALSE)
+}
+
+read_manifest <- function(path) {
+  m <- utils::read.csv(file.path(path, MANIFEST), colClasses = "character")
+  if (is.null(m$shipped)) m$shipped <- m$md5 # a list written before the column existed
+  m
+}
+
+# A new project in `path` (created if missing). Stops before copying anything if `path` is already a project or holds any file.
+eqao_project <- function(path = ".", copy_spec = FALSE) {
+  if (file.exists(file.path(path, MANIFEST))) {
+    stop(path, " is already an EQAO project: to bring it up to date, run eqaoetl::eqao_update(\"", path, "\")", call. = FALSE)
+  }
+  if (length(list.files(path, all.files = TRUE, no.. = TRUE))) {
+    stop("nothing was copied: ", path, " is not empty. Give a new folder, or an empty one", call. = FALSE)
+  }
+  files <- shipped_files(copy_spec)
+  copy_into(path, files)
+  write_manifest(path, files$file, md5(files$from))
+  message("EQAO project made in ", normalizePath(path, winslash = "/"), ": put the EQAO files in data_raw/, then run `quarto render` there.")
+  invisible(files$file)
+}
+
+copy_into <- function(path, files) {
+  targets <- file.path(path, files$file)
+  for (folder in unique(dirname(targets))) dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+  stopifnot(all(file.copy(files$from, targets, overwrite = TRUE)))
+}
+
+# Bring a project up to date with the installed package. For each file the package ships (and each spec the project copied from it):
+# missing -> copied; unchanged since it was copied -> replaced; edited -> left alone, the new version written beside it as <file>.new.
+# Returns one row per file with what was done.
+eqao_update <- function(path = ".") {
+  manifest_path <- file.path(path, MANIFEST)
+  if (!file.exists(manifest_path)) {
+    stop(path, " is not an EQAO project (no ", MANIFEST, "): make one with eqaoetl::eqao_project()", call. = FALSE)
+  }
+  old <- read_manifest(path)
+  # a copied spec the user deleted stays deleted: the package's is read instead
+  copied_specs <- basename(old$file[startsWith(old$file, "spec/") & endsWith(old$file, ".yaml") & file.exists(file.path(path, old$file))])
+  files <- shipped_files(if (length(copied_specs)) copied_specs else FALSE)
+  target <- file.path(path, files$file)
+  current <- ifelse(file.exists(target), md5(target), NA_character_)
+  copied <- old$md5[match(files$file, old$file)]
+  files$action <- case_when(
+    is.na(current) ~ "added",
+    current == md5(files$from) ~ "unchanged",
+    !is.na(copied) & current == copied ~ "replaced",
+    .default = "edited"
+  )
+  copy_into(path, filter(files, action %in% c("added", "replaced")))
+  edited <- filter(files, action == "edited")
+  if (nrow(edited)) {
+    stopifnot(all(file.copy(edited$from, file.path(path, str_c(edited$file, ".new")), overwrite = TRUE)))
+  }
+  # a file the package no longer ships is named, not deleted, and stays on the list until it is deleted by hand
+  gone <- old[!old$file %in% files$file & file.exists(file.path(path, old$file)), ]
+  # an edited file keeps the md5 it was copied with, so the next update still sees the edit
+  write_manifest(
+    path,
+    c(files$file, gone$file),
+    c(if_else(files$action == "edited", copied, md5(files$from)), gone$md5),
+    c(md5(files$from), gone$shipped)
+  )
+  for (action in c("added", "replaced", "edited")) {
+    hit <- files$file[files$action == action]
+    if (length(hit)) message(action, ": ", str_c(hit, collapse = ", "))
+  }
+  if (length(edited$file)) message("Compare each edited file with its .new, keep what you want, then delete the .new.")
+  if (nrow(gone)) message("No longer in the package (delete if you did not edit them): ", str_c(gone$file, collapse = ", "))
+  invisible(select(files, file, action))
+}
+
+# The package version a project was made or last updated with ("" when the folder is not a project).
+project_version <- function(path = ".") {
+  manifest <- file.path(path, MANIFEST)
+  if (!file.exists(manifest)) {
+    return("")
+  }
+  read_manifest(path)$version[1]
+}
+
+# Stops a document when the project's files are not those of the installed package: a file the package ships changed (or is new) since the
+# folder was made or last updated. The contents are compared, not the version number, so a release that kept its number is caught too.
+# A folder that is not a project (a hand-made copy) is not checked here; the pre-render checks stop it.
+stop_if_stale <- function(path = ".") {
+  if (!file.exists(file.path(path, MANIFEST))) {
+    return(invisible(TRUE))
+  }
+  shipped <- shipped_files()
+  m <- read_manifest(path)
+  had <- m$shipped[match(shipped$file, m$file)]
+  if (anyNA(had) || any(had != md5(shipped$from))) {
+    stop("this folder was made or updated with eqaoetl ", project_version(path), ", and the installed eqaoetl ",
+      as.character(utils::packageVersion("eqaoetl")), " ships other files: run eqaoetl::eqao_update(\"",
+      normalizePath(path, winslash = "/"), "\") first", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# The spec files the documents read: every spec of the package (inst/spec), except where the project's spec/ folder has a file of the same
+# name, which wins; a school year that only the project has is read too. `from` says which.
+spec_files <- function(project_spec = "spec") {
+  own <- list.files(project_spec, "\\.yaml$", full.names = TRUE)
+  shipped <- list.files(system.file("spec", package = "eqaoetl", mustWork = TRUE), "\\.yaml$", full.names = TRUE)
+  shipped <- shipped[!basename(shipped) %in% basename(own)]
+  tibble::tibble(
+    name = basename(c(own, shipped)),
+    path = c(own, shipped),
+    from = rep(c("project", "package"), c(length(own), length(shipped)))
+  ) |>
+    arrange(name)
+}
+
+# Every school year's spec, read with the tidy definitions (the project's tidy.yaml if it has one).
+read_specs <- function(project_spec = "spec") {
+  files <- spec_files(project_spec)
+  tidy <- files$path[files$name == "tidy.yaml"]
+  years <- files$path[str_detect(files$name, "^[0-9]{4}-[0-9]{4}\\.yaml$")]
+  map(years, \(p) {
+    spec <- read_spec(p, tidy = tidy)
+    # a copy renamed for a new year but not edited would claim last year's files beside last year's own spec
+    if (basename(p) != str_c(spec$school_year, ".yaml")) {
+      stop("the spec ", p, " says school_year ", spec$school_year, ": a spec's file name is its school year", call. = FALSE)
+    }
+    spec
+  })
+}

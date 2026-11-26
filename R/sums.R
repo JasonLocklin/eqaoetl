@@ -2,7 +2,7 @@
 # A group is checked only where none of its numbers is withheld (NA), so the suppressed release is checked where it shows everything.
 # Every check here held on the real data of 2021-22 to 2025-26 (the first real run, 2026-11-11), and a group that does not add up is an error: the build stops
 # (the user's decision, 2026-11-15). So a failure means a file was read wrong, or EQAO published figures that disagree with each other; either way an analyst must look.
-# These are small functions on lazy (dbplyr) tables. _02_tidy.qmd calls `sum_checks(tables)`. They need dplyr, stringr and tibble, `finding()` (R/lint.R)
+# These are small functions on lazy (dbplyr) tables. _02_tidy.qmd calls `sum_checks(tables)`. They need dplyr, stringr and tibble, `flag()` (R/build.R)
 # and ANALYSIS_ORG_KEY (R/tables.R).
 
 # Grade 10 leaves the exempt students out of its registered count; Grades 3, 6 and 9 count them in (observed on the real data, 2026-10-26: the gap equals the exempt
@@ -33,17 +33,11 @@ sum_finding <- function(off, check, table, what, describe) {
     arrange(school_year, assessment, org_level, board_mident, school_mident) |>
     head(3L) |>
     collect()
-  finding(
-    "error",
+  flag(
     check,
+    tibble(n, first = str_c(describe(first), collapse = "; ")),
     table,
-    str_c(
-      n,
-      " group(s) where ",
-      what,
-      ". First: ",
-      str_c(describe(first), collapse = "; ")
-    )
+    str_c("{n} group(s) where ", what, ". First: {first}")
   )
 }
 

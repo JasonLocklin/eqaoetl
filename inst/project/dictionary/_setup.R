@@ -1,26 +1,9 @@
-# What every page of the dictionary shares: the packages, the helpers of R/dictionary.R, and the way objects are written as tables.
+# What every page of the dictionary shares: the packages, the helpers of the package eqaoetl, and the way objects are written as tables.
 # Each page sets `flow` (the dataset it describes) before it includes the pages' bodies.
-for (p in c(
-  "DBI",
-  "arrow",
-  "dplyr",
-  "duckdb",
-  "knitr",
-  "purrr",
-  "stringr",
-  "tibble"
-)) {
-  if (!requireNamespace(p, quietly = TRUE)) {
-    install.packages(p, repos = "https://cloud.r-project.org")
-  }
-}
 library(dplyr)
 library(purrr)
 library(stringr)
-source(Find(
-  file.exists,
-  c("R/dictionary.R", file.path(strrep("../", 1:2), "R/dictionary.R"))
-)) # from the project folder, dictionary/ or dictionary/tables/
+library(eqaoetl)
 
 # The flows that have been built where EQAO_DATA points.
 root <- eqao_root()

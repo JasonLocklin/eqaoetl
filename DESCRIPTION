@@ -1,14 +1,31 @@
-Package: eqao_deliverable
+Package: eqaoetl
 Title: Tidy EQAO Results From the Files EQAO Provides
-Version: 0.7.0
-Description: Quarto documents that read the EQAO files of a school board
-    into a tidy, self-documenting dataset (parquet and DuckDB). This folder
-    is not an installable package: the file lists the R version and the
-    packages the documents need (with the minimum version where the code needs one,
-    for example `.by =` needs dplyr 1.1.0), and R/pre_render.R installs what is missing or too old.
+Version: 0.8.0
+Authors@R: person("Jason", "Locklin", email = "Jason@Locklin.science", role = c("aut", "cre"))
+Description: Reads the EQAO files of a school board into a tidy,
+    self-documenting dataset (parquet and DuckDB) with Quarto documents.
+    The package holds the helpers, the school-year specs (inst/spec) and the
+    Quarto project (inst/project) that eqao_project() copies into a folder of
+    your own; eqao_update() brings that folder up to date after the package is.
 Depends:
     R (>= 4.3.0)
+License: MIT + file LICENSE
 Encoding: UTF-8
+SystemRequirements: Quarto (>= 1.4)
+Collate:
+    'spec.R'
+    'files.R'
+    'tables.R'
+    'lint.R'
+    'catalog.R'
+    'analysis.R'
+    'accounting.R'
+    'students.R'
+    'count_check.R'
+    'sums.R'
+    'build.R'
+    'dictionary.R'
+    'project.R'
 Imports: 
     arrow,
     DBI,
@@ -29,9 +46,8 @@ Imports:
     rprojroot,
     scales,
     stringr,
+    testthat,
     tibble,
     tidyr,
     tidyverse,
     yaml
-Suggests: 
-    testthat

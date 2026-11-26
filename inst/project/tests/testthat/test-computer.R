@@ -22,29 +22,16 @@ test_that("Quarto is installed", {
   }
 })
 
-test_that("the packages the two documents need are installed", {
-  needed <- c(
-    "DBI",
-    "arrow",
-    "dbplyr",
-    "digest",
-    "duckdb",
-    "jsonlite",
-    "knitr",
-    "rmarkdown",
-    "tidyverse",
-    "yaml"
+test_that("the package eqaoetl is installed, and this folder holds the files it ships", {
+  expect_true(
+    requireNamespace("eqaoetl", quietly = TRUE),
+    info = "the package eqaoetl is not installed: setup.qmd, step 1, says how"
   )
-  missing <- not_installed(needed)
-  expect_length(missing, 0)
-})
-
-test_that("the packages of docs/ are installed (optional)", {
-  missing <- not_installed(c("gt", "ggrepel", "rlang", "scales"))
-  if (length(missing)) {
-    warning("docs/ needs ", paste(missing, collapse = ", "))
-  }
-  succeed()
+  expect_true(
+    nzchar(eqaoetl::project_version(root)),
+    info = "this folder was not made by eqaoetl::eqao_project(): make a new folder with it (setup.qmd, step 1)"
+  )
+  expect_no_error(eqaoetl::stop_if_stale(root))
 })
 
 test_that("there is room and memory", {

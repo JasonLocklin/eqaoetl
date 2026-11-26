@@ -4,12 +4,6 @@
 #   severity "note"   information for the analyst (differences from the previous year)
 # Needs REQUIRED_KEYS, file_regex(), expand_columns(), file_id_columns(), no_value_tokens(), output_name() and
 # def_field() from spec.R, and nothing else, so a spec can be linted without the rest of the pipeline.
-library(dplyr)
-library(purrr)
-library(stringr)
-library(tibble)
-library(tidyr)
-library(yaml)
 
 SNAKE_CASE <- "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
 # The columns of `results` that the dictionary must describe whatever the spec maps: those the

@@ -29,12 +29,6 @@ your own project once `dataset` holds the path of the dataset folder (`<EQAO_DAT
 
 ```{r setup}
 #| message: false
-# install the packages this document uses, if they are missing
-for (p in c("DBI", "arrow", "dbplyr", "duckdb", "knitr", "tidyverse")) {
-  if (!requireNamespace(p, quietly = TRUE)) {
-    install.packages(p, repos = "https://cloud.r-project.org")
-  }
-}
 library(tidyverse)
 library(dbplyr)
 theme_set(theme_minimal())

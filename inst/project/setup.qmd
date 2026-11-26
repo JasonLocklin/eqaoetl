@@ -2,18 +2,31 @@
 title: "Setup"
 ---
 
-This page shows how to set up the raw data, build the dataset and open this site. Work in the project folder, the one that holds `_quarto.yml`.
+This page shows how to install the package, make a project folder, build the dataset and open this site. Work in the project folder, the one that holds `_quarto.yml`.
 
 ## First run
 
 1. Install [R](https://cran.r-project.org) 4.3 or newer and [Quarto](https://quarto.org) 1.4 or newer (tested with R 4.5 and Quarto 1.8). On Windows, tick
-   "add to PATH" for Quarto. Then open a new terminal in the project folder (PowerShell, or the Terminal tab of RStudio).
+   "add to PATH" for Quarto. Then install the package eqaoetl from the file you were sent (`eqaoetl_<version>.tar.gz`). In R:
+
+   ```r
+   install.packages("pak")
+   pak::pak("local::C:/Downloads/eqaoetl_0.8.0.tar.gz")   # the path of the file you were sent
+   ```
+
+   It installs the R packages it needs too, so it needs an internet connection. Then make the project folder (it must not exist yet, or be empty):
+
+   ```r
+   eqaoetl::eqao_project("C:/EQAO")
+   ```
+
+   Open a terminal in that folder (PowerShell, or the Terminal tab of RStudio). Git is not needed.
 2. Say where the data goes. Set the environment variable `EQAO_DATA` to the folder that will hold the two datasets, `restricted/` and `public/`. Open
    `~/.Renviron` (`usethis::edit_r_environ()` opens it), add the line `EQAO_DATA=D:/eqao/data_clean`, and restart R. The build documents write
    to that folder. The dictionary and the examples read from it. Without the variable, everything uses `data_clean/` in the project folder.
    The build lets its database use up to 80% of the computer's memory, which is the fastest. If the computer becomes slow or runs out of memory while it builds, set `EQAO_MEMORY_LIMIT` (for example `6GB`) the same way: the database then keeps to that amount and spills the rest to disk.
 3. Copy the EQAO files into `data_raw/` as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (see `data_raw/README.md`).
-4. Build everything with `quarto render`. The first run needs an internet connection: it installs the R packages that are missing (later runs do not). It checks the computer and the file names in `data_raw/`. If a check fails, the message
+4. Build everything with `quarto render`. It checks the computer, the package version and the file names in `data_raw/`. If a check fails, the message
    says what to fix, and it lists each file name that no spec recognises (`spec/README.md` says how to add a rule for it). Then it renders the four build documents
    (stage 1 and stage 2 of the public dataset, then of the restricted one). Last, it renders the rest of the site, which reads what the build documents wrote.
    A full set of school years takes 10 to 20 minutes. Keep the computer awake. The render ends with an error when a build document does not end
@@ -27,14 +40,33 @@ This page shows how to set up the raw data, build the dataset and open this site
 To render one document, for example after you fix a spec, run `quarto render 02_tidy_public.qmd`. A stage 2 document needs its stage 1 document to have run
 for the same flow. The restricted flow shows the public dataset beside its own tables, so render the public documents first.
 
+## Updating
+
+Install the new version of the package as in step 1, then bring the project folder up to date:
+
+```r
+eqaoetl::eqao_update("C:/EQAO")
+```
+
+A file of the folder that you did not edit is replaced. A file you edited is kept, and the new version is written beside it as `<file>.new`:
+compare the two, keep what you want, and delete the `.new`. Your data, your datasets and your own spec files are never touched.
+
+## The specs
+
+The specs (one file per school year, and `tidy.yaml`) say how the files of each school year are read. They are in the package, and each update brings
+the new ones. To change one, copy it from the package into the project's `spec/` folder and edit it there: a file in `spec/` replaces the package's
+file of the same name, and every build report names the files it replaced. `spec/README.md` says how. To start a project with a copy of every spec,
+use `eqaoetl::eqao_project("C:/EQAO", copy_spec = TRUE)`.
+
 ## If something fails
 
 | You see | Likely cause | Do this |
 |---|---|---|
 | `quarto: command not found` | Quarto is not on the PATH | Reinstall Quarto with "add to PATH" and open a new terminal. `quarto --version` should print a version. |
-| `there is no package called ...` | An R package is missing | `quarto render` installs the missing packages. Run it again. |
+| `there is no package called ...` | The package eqaoetl, or one it needs, is not installed | Install the package again (First run, step 1). |
+| "made or updated with another version of eqaoetl" | The package was updated, the project folder was not | Run `eqaoetl::eqao_update("C:/EQAO")` (Updating, below). |
 | A file is "matched by no file rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
-| "no spec for the year in the file name" | A new school year | Copy last year's spec, `spec/README.md`, "Updating for a new school year". |
+| "no spec for the year in the file name" | A new school year | Update the package (below): new school years arrive with it. If you cannot wait, `spec/README.md`, "Updating for a new school year". |
 | A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`, so keep free disk space. |
 | "the student tables have no row for it ... so the build stops" | `data_raw/` holds the summary files of an assessment and school year, but not its student file (`_ISD_SQ_`) | Add that student file, or remove the summary files of that assessment and year. The build checks every published count against the students, so it needs both. |
 | "holds files this document did not write" | Something else is in `<EQAO_DATA>/<flow>/raw/` | Move it away. The build rebuilds that folder from scratch every time. |

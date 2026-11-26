@@ -1,12 +1,6 @@
 # Spec loader and matcher: reads spec/<school_year>.yaml, classifies file names, and expands column families
 # into the source columns they stand for. Apart from read_spec() nothing here reads a file, so tests and the
 # pipeline call exactly the same code. This file needs no other file of the pipeline.
-library(dplyr)
-library(purrr)
-library(stringr)
-library(tibble)
-library(tidyr)
-library(yaml)
 
 # The top-level keys every spec has once read: the year's own, then the tidy definitions that tidy.yaml supplies.
 REQUIRED_KEYS <- c(
@@ -51,10 +45,16 @@ OPTIONAL_KEYS <- c(
   "ignore"
 )
 
+# The tidy.yaml beside a spec file, else the package's.
+spec_tidy <- function(folder) {
+  own <- file.path(folder, "tidy.yaml")
+  if (file.exists(own)) own else system.file("spec", "tidy.yaml", package = "eqaoetl")
+}
+
 # Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml, which sits in the same
 # folder (`tidy` gives another path). The function stops when a key is absent. It also stops when a year's spec repeats a
 # key of tidy.yaml (one fact, one home). Without a tidy.yaml the spec must carry all keys itself.
-read_spec <- function(path, tidy = file.path(dirname(path), "tidy.yaml")) {
+read_spec <- function(path, tidy = spec_tidy(dirname(path))) {
   spec <- read_yaml(path)
   if (file.exists(tidy)) {
     shared <- read_yaml(tidy)
@@ -188,24 +188,6 @@ match_files <- function(file_names, spec) {
 ignored_files <- function(file_names, spec) {
   patterns <- map_chr(spec$ignore, \(rule) file_regex(rule, spec))
   file_names[map_lgl(file_names, \(name) any(str_detect(name, patterns)))]
-}
-
-# The file names that no file rule and no ignore rule matches.
-unmatched_files <- function(file_names, spec) {
-  explained <- c(
-    match_files(file_names, spec)$file_name,
-    ignored_files(file_names, spec)
-  )
-  setdiff(file_names, explained)
-}
-
-# The file names two rules match, and those a rule matches and an ignore rule also names.
-ambiguous_files <- function(file_names, spec) {
-  matched <- match_files(file_names, spec)$file_name
-  c(
-    unique(matched[duplicated(matched)]),
-    intersect(matched, ignored_files(file_names, spec))
-  )
 }
 
 # ---- columns -----------------------------------------------------------------------------------
@@ -443,23 +425,4 @@ duplicate_plan <- function(header, spec, file_id) {
     )
   }
   plan
-}
-
-# `columns`: the file's cells as a list of character vectors in header order, named by the header. `plan`: from
-# duplicate_plan(). Returns the list without the extras whose contents equal their keeper's. An extra that
-# differs is kept under the name `<name>_dup`, with a warning, so both can be compared. The spec does not map
-# that name, so the unmatched-column check then stops the document until the analyst decides what it is.
-resolve_duplicate_columns <- function(columns, plan) {
-  same <- map2_lgl(plan$extra_position, plan$keeper_position, \(e, k) {
-    identical(columns[[e]], columns[[k]])
-  })
-  if (any(!same)) {
-    warning(
-      "duplicate columns hold different values, kept as <name>_dup: ",
-      str_c(plan$extra[!same], collapse = ", "),
-      call. = FALSE
-    )
-  }
-  names(columns)[plan$extra_position[!same]] <- str_c(plan$extra[!same], "_dup")
-  columns[setdiff(seq_along(columns), plan$extra_position[same])]
 }

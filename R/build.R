@@ -53,9 +53,11 @@ build_ok <- function(verdicts) {
 
 # ---- the checks of the build: one row each ---------------------------------------------------------------------------------------------------
 # What each check tests, in the words the build pages show. `check` is the name a finding carries; `flows` says where it can run (the student-level
-# files exist in the restricted flow only). A check that finds nothing leaves no finding, so this list is how a page names it.
+# files exist in the restricted flow only). A check that finds nothing leaves no finding, so this list is how a page names it. Every finding of the documents
+# is made by `flag()` below, which stops on a name that is not here.
 BUILD_CHECKS <- tibble::tribble(
   ~stage , ~check                   , ~flows       , ~what                                                                                                         ,
+  "raw"  , "no_files"               , "both"       , "the folder holds at least one EQAO file"                                                                     ,
   "raw"  , "file_unreadable"        , "both"       , "every file can be read to the end (not truncated, not larger than R can hold)"                               ,
   "raw"  , "zip_unreadable"         , "both"       , "every ZIP can be listed and opened"                                                                          ,
   "raw"  , "name_clash"             , "both"       , "a name found more than once holds the same bytes every time"                                                 ,
@@ -109,6 +111,29 @@ BUILD_CHECKS <- tibble::tribble(
   "tidy" , "missing_reasons"        , "restricted" , "no reason beside a value"                                                                                    ,
   "tidy" , "count_model"            , "restricted" , "the counting columns against the counts EQAO publishes"
 )
+
+# The findings of one check of BUILD_CHECKS: one per row of `bad`, none when it has no row. `bad`: the offending rows (a local or lazy table), or a
+# count (the column `n`; 0 is no row). `where` and `message` are glue templates over its columns: "{n} row(s) have no org_id".
+flag <- function(check, bad, where, message, severity = "error") {
+  stopifnot(
+    "the check is not named in BUILD_CHECKS (R/build.R)" = check %in%
+      BUILD_CHECKS$check
+  )
+  bad <- if (is.numeric(bad)) {
+    tibble::tibble(n = bad[bad > 0])
+  } else {
+    dplyr::collect(bad)
+  }
+  if (!nrow(bad)) {
+    return(no_findings())
+  }
+  finding(
+    severity,
+    check,
+    as.character(stringr::str_glue_data(bad, where)),
+    as.character(stringr::str_glue_data(bad, message))
+  )
+}
 
 # One row per check of the stage ("raw" or "tidy") in this flow, with what it tested and its result: passed, or how many errors, warnings
 # and notes it found; a check of the other flow is "not applicable". A finding whose check is not listed is a row too, so no finding is hidden.

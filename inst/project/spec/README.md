@@ -1,8 +1,12 @@
 # Reading and updating a school-year spec
 
-Each file `spec/<school_year>.yaml` tells the build documents (`_01_raw.qmd`, `_02_tidy.qmd`) how to read that year's EQAO files. The file `tidy.yaml` holds the definitions of the tidy dataset
+Each file `<school_year>.yaml` tells the build documents (`_01_raw.qmd`, `_02_tidy.qmd`) how to read that year's EQAO files. The file `tidy.yaml` holds the definitions of the tidy dataset
 that do not change from year to year (statistics, subgroups, the data dictionary). A year's spec does not
 repeat them.
+
+The specs are in the package eqaoetl (`system.file("spec", package = "eqaoetl")` is their folder), and an update of the package brings new ones.
+This folder, `spec/`, is for your own: a file here replaces the package's file of the same name, and a school year that only this folder has is
+read too. Each build report names the files of this folder it read. Delete your copy when the package has what you need.
 
 ## What a spec holds, top to bottom
 
@@ -49,12 +53,15 @@ The dictionary pages of the site (`index.qmd`, `dictionary/`) show the same expa
 
 ## Updating for a new school year
 
-1. Copy last year's file to `spec/<new school year>.yaml`. Change `school_year` and `file_year`.
-2. From the top folder (the one with `_quarto.yml`), run `Rscript spec/lint_spec.R spec/<new>.yaml spec/<last>.yaml`. It lists what does not fit the new year's files. The second argument adds notes
+A new school year usually arrives with an update of the package. To write one yourself:
+
+1. Copy last year's file into this folder under the new name, and change `school_year` and `file_year`. In R, from the top folder (the one with `_quarto.yml`):
+   `file.copy(file.path(system.file("spec", package = "eqaoetl"), "2025-2026.yaml"), "spec/2026-2027.yaml")`.
+2. From the top folder, run `Rscript spec/lint_spec.R spec/<new>.yaml <last>.yaml` (last year's spec is found in this folder, else in the package). It lists what does not fit the new year's files. The second argument adds notes
    on what differs from last year.
 3. Edit only what EQAO changed: a file pattern, a column or a family, or a new code in a label set. Map a column that EQAO renamed to the same
    output name as before. A code with no label stops the document. That is what you want.
 4. Where EQAO's documentation for the new year words a column differently, replace the wording in `source_text`. Add entries for new columns.
 5. Render the two documents. Compare with last year in SQL: the `source_dictionary` and `label_codes` tables list every column and code of every year.
 
-Put a change to what the tidy tables mean (a new indicator to describe, a new table column) in `tidy.yaml`, once.
+Put a change to what the tidy tables mean (a new indicator to describe, a new table column) in `tidy.yaml`, once (copy it here first, as above).

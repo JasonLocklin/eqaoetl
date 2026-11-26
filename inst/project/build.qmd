@@ -7,8 +7,7 @@ title: "Build"
 #| include: false
 library(dplyr)
 library(stringr)
-source("R/dictionary.R") # eqao_root(): the data folder
-source("R/build.R")
+library(eqaoetl)
 verdicts <- build_verdicts()
 ```
 

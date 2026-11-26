@@ -6,7 +6,8 @@
 # The dataset folder this document writes is `<EQAO_DATA>/<flow>`: `raw/` (one parquet file per CSV) and `eqao.duckdb` (views over it).
 #   EQAO_DATA is an environment variable (Sys.getenv). When it is not set, the folder is data_clean/ beside this document. One folder
 #   per flow, so that the public one can be shared by itself.
-# `spec`: the folder of hand-written spec YAML, one file per school year (spec/).
+# `spec`: the project's spec/ folder. The specs are the package's; a file here replaces the package's spec of the same name, and a school year
+#   only this folder has is read too.
 # Relative paths are relative to this document's folder.
 started <- Sys.time()
 flow <- params$flow
@@ -23,35 +24,22 @@ spec_dir <- params$spec
 
 ```{r setup}
 suppressPackageStartupMessages({
-  for (p in c(
-    "DBI",
-    "arrow",
-    "digest",
-    "duckdb",
-    "jsonlite",
-    "knitr",
-    "tidyverse",
-    "yaml"
-  )) {
-    if (!requireNamespace(p, quietly = TRUE)) {
-      install.packages(p, repos = "https://cloud.r-project.org")
-    }
-  }
   library(tidyverse)
+  library(eqaoetl) # after tidyverse: its names win, as the helpers did when they were sourced
   library(knitr)
 })
-# The spec reader and the rules that say what a file name and a header mean (R/).
-for (f in c("spec", "files", "tables", "lint", "build")) {
-  source(file.path("R", str_c(f, ".R")))
+stop_if_stale() # a folder made with another version of the package: eqao_update() first
+# every spec of the package, or the project's spec/ file of the same name
+specs <- read_specs(spec_dir)
+own_specs <- spec_files(spec_dir) |> filter(from == "project")
+spec_note <- if (nrow(own_specs)) {
+  str_c(
+    "except these files of the project, which replace the package's: ",
+    str_c("`", own_specs$path, "`", collapse = ", ")
+  )
+} else {
+  "none replaced by a file of the project's spec/ folder"
 }
-specs <- map(
-  list.files(
-    spec_dir,
-    pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$",
-    full.names = TRUE
-  ),
-  read_spec
-)
 stopifnot(
   length(specs) > 0,
   flow %in% c("public", "restricted"),
@@ -74,12 +62,12 @@ if (length(leftovers)) {
   )
 }
 unlink(raw_dir, recursive = TRUE)
+# stage 2's verdict of an earlier run would say OK over tables these raw files no longer back: the flow is not built until stage 2 runs again
+unlink(file.path(data_dir, c("_status.txt", "_findings.parquet")))
 dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
 # Every problem found is a row here. The verdict at the end counts the errors.
-findings <- finding(character(), character(), character(), character())
+findings <- no_findings()
 add_findings <- function(new) findings <<- bind_rows(findings, new)
-sql_text <- \(x) str_c("'", str_replace_all(x, "'", "''"), "'")
-sql_name <- \(x) str_c('"', str_replace_all(x, '"', '""'), '"')
 ```
 
 This document turns every EQAO CSV into a parquet file with the same name and the same cells. It also reports what it found.
@@ -87,7 +75,7 @@ It does nothing else: no cell is renamed, recoded or dropped (stage 2, the tidy 
 text exactly as written, an empty cell stays empty, and the columns keep their order. The format forces one change. A parquet table cannot hold two columns of one name, so a column name that a file repeats (compared without regard to case) gets `_1`, `_2`, ... appended.
 `_columns` below keeps the header as written.
 
-The flow of this run is **`r flow`**. The spec is in `r spec_dir`. The files are in `r csv_dir`.
+The flow of this run is **`r flow`**. The files are in `r csv_dir`. The specs are those of the package eqaoetl `r packageVersion("eqaoetl")`, `r spec_note`.
 
 ## 1. What was found
 
@@ -112,15 +100,11 @@ walk_folder <- function(folder, source_of = identity) {
         error = \(e) e
       )
       if (inherits(listing, "condition")) {
-        add_findings(finding(
-          "error",
+        add_findings(flag(
           "zip_unreadable",
-          source_of(p),
-          str_c(
-            "the ZIP file cannot be read (",
-            conditionMessage(listing),
-            "): download it again"
-          )
+          tibble(zip = source_of(p), why = conditionMessage(listing)),
+          "{zip}",
+          "the ZIP file cannot be read ({why}): download it again"
         ))
         return(NULL)
       }
@@ -137,19 +121,16 @@ walk_folder <- function(folder, source_of = identity) {
       if (
         inherits(extracted, "condition") || length(extracted) < length(wanted)
       ) {
-        add_findings(finding(
-          "error",
+        why <- if (inherits(extracted, "condition")) {
+          conditionMessage(extracted)
+        } else {
+          "fewer files than it lists"
+        }
+        add_findings(flag(
           "zip_unreadable",
-          source_of(p),
-          str_c(
-            "the ZIP file could not be extracted completely (",
-            if (inherits(extracted, "condition")) {
-              conditionMessage(extracted)
-            } else {
-              "fewer files than it lists"
-            },
-            "): download it again"
-          )
+          tibble(zip = source_of(p), why),
+          "{zip}",
+          "the ZIP file could not be extracted completely ({why}): download it again"
         ))
       }
       walk_folder(inside, \(member) {
@@ -159,7 +140,8 @@ walk_folder <- function(folder, source_of = identity) {
       tibble(path = p, source = source_of(p))
     }
   }) |>
-    list_rbind()
+    # an empty folder still gives the columns, so the checks below report it
+    list_rbind(ptype = tibble(path = character(), source = character()))
 }
 found <- walk_folder(csv_dir, \(p) str_remove(p, fixed(str_c(csv_dir, "/")))) |>
   mutate(
@@ -169,6 +151,12 @@ found <- walk_folder(csv_dir, \(p) str_remove(p, fixed(str_c(csv_dir, "/")))) |>
   )
 skipped_non_csv <- found |> filter(!is_csv)
 csvs <- found |> filter(is_csv)
+add_findings(flag(
+  "no_files",
+  tibble(folder = csv_dir) |> filter(!nrow(csvs)),
+  "{folder}",
+  "the folder holds no CSV, gzipped CSV or ZIP of them: put the EQAO files there"
+))
 ```
 
 `r nrow(csvs)` CSV file(s) in `r n_distinct(csvs$source |> str_remove("!.*$"))` source(s), `r n_distinct(csvs$file_name)` distinct name(s).
@@ -196,12 +184,7 @@ hashed <- csvs |>
     unreadable = map_chr(hash, \(h) attr(h, "problem") %||% NA_character_)
   )
 unreadable <- filter(hashed, !is.na(unreadable))
-add_findings(finding(
-  rep("error", nrow(unreadable)),
-  rep("file_unreadable", nrow(unreadable)),
-  unreadable$source,
-  unreadable$unreadable
-))
+add_findings(flag("file_unreadable", unreadable, "{source}", "{unreadable}"))
 copies <- hashed |>
   filter(is.na(unreadable)) |>
   mutate(key = str_to_lower(file_name)) |>
@@ -217,25 +200,22 @@ copies <- hashed |>
   ) |>
   select(file_name = spelt, everything(), -key)
 clash <- filter(copies, contents > 1)
-add_findings(finding(
-  rep("error", nrow(clash)),
-  rep("name_clash", nrow(clash)),
-  clash$file_name,
-  str_c(
-    "different content under one name",
-    if_else(clash$spellings > 1, " (spelt with different capitals)", ""),
-    ", in: ",
-    clash$sources
-  )
+add_findings(flag(
+  "name_clash",
+  clash |>
+    mutate(
+      capitals = if_else(spellings > 1, " (spelt with different capitals)", "")
+    ),
+  "{file_name}",
+  "different content under one name{capitals}, in: {sources}"
 ))
-if (nrow(skipped_non_csv)) {
-  add_findings(finding(
-    "warning",
-    "not_csv",
-    skipped_non_csv$source,
-    "not a CSV file: not read"
-  ))
-}
+add_findings(flag(
+  "not_csv",
+  skipped_non_csv,
+  "{source}",
+  "not a CSV file: not read",
+  "warning"
+))
 ```
 
 `r sum(copies$instances > 1)` name(s) occur more than once (`r nrow(clash)` with different content).
@@ -247,12 +227,7 @@ Each name is matched against the file rules of the spec of the year in it (`clas
 ```{r classify}
 classified <- classify_files(copies$file_name, specs)
 unknown <- classified |> filter(action == "error")
-add_findings(finding(
-  rep("error", nrow(unknown)),
-  rep("unexpected_file", nrow(unknown)),
-  unknown$file_name,
-  unknown$problem
-))
+add_findings(flag("unexpected_file", unknown, "{file_name}", "{problem}"))
 chosen <- select_for_flow(classified, flow)
 plan <- copies |>
   inner_join(
@@ -418,7 +393,12 @@ convert_one_file <- function(row) {
   spec <- by_year_spec[[row$school_year]]
   problems <- list()
   problem <- \(check, message) {
-    problems[[length(problems) + 1]] <<- finding("error", check, name, message)
+    problems[[length(problems) + 1]] <<- flag(
+      check,
+      tibble(name, message),
+      "{name}",
+      "{message}"
+    )
   }
   bytes <- read_file_bytes(row$path)
   if (!length(bytes)) {
@@ -430,19 +410,14 @@ convert_one_file <- function(row) {
   header <- names(data)
   lines_in_text <- str_count(decoded$text, "\n") +
     !str_detect(decoded$text, "\n$")
-  if (lines_in_text > nrow(data) + 1L) {
-    add_findings(finding(
-      "warning",
-      "line_count",
-      name,
-      str_c(
-        lines_in_text,
-        " lines hold ",
-        nrow(data) + 1L,
-        " rows with the header: cells with line breaks, or a quote that swallowed lines"
-      )
-    ))
-  }
+  add_findings(flag(
+    "line_count",
+    tibble(name, lines = lines_in_text, rows = nrow(data) + 1L) |>
+      filter(lines > rows),
+    "{name}",
+    "{lines} lines hold {rows} rows with the header: cells with line breaks, or a quote that swallowed lines",
+    "warning"
+  ))
   bad <- readr::problems(data)
   if (nrow(bad)) {
     problem(
@@ -595,11 +570,11 @@ convert_one <- function(row) {
     convert_one_file(row),
     error = \(e) {
       list(
-        problems = finding(
-          "error",
+        problems = flag(
           "convert_failed",
-          row$file_name,
-          conditionMessage(e)
+          tibble(name = row$file_name, why = conditionMessage(e)),
+          "{name}",
+          "{why}"
         )
       )
     }

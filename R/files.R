@@ -4,7 +4,7 @@
 #   public      reads suppressed files only (release digit 1). It never opens an unsuppressed file.
 #   restricted  reads unsuppressed files only (release digit 0), and reports one that holds a suppression token.
 # It also holds the check that every kind of file read in one school year was read in the others.
-# Needs match_files(), ignored_files() and file_rule() from spec.R, finding() from lint.R, and the tidyverse.
+# Needs match_files(), ignored_files() and file_rule() from spec.R, flag() from build.R, and the tidyverse.
 
 # The tokens EQAO writes in place of a suppressed number, in English and French. An unsuppressed file has none.
 SUPPRESSION_TOKENS <- c("N/R", "S. R.")
@@ -351,21 +351,23 @@ check_files_found <- function(read, specs) {
   } else {
     integer()
   }
-  skipped <- finding(
-    rep("warning", length(skipped_years)),
-    rep("files_found", length(skipped_years)),
-    school_year_of(as.character(skipped_years)),
-    # no skipped year means no file was read at all or every spec year was read: min() and max() of nothing would warn
-    if (length(skipped_years)) {
-      if_else(
-        skipped_years > min(as.integer(read_years)) &
-          skipped_years < max(as.integer(read_years)),
-        "no file of this school year was read, though earlier and later years have files",
-        "no file of this school year was read, though its spec exists"
+  # map_lgl() over no skipped year calls nothing: min() and max() of no year read would warn
+  inside <- map_lgl(skipped_years, \(y) {
+    y > min(as.integer(read_years)) && y < max(as.integer(read_years))
+  })
+  skipped <- flag(
+    "files_found",
+    tibble(
+      school_year = school_year_of(as.character(skipped_years)),
+      why = if_else(
+        inside,
+        "though earlier and later years have files",
+        "though its spec exists"
       )
-    } else {
-      character()
-    }
+    ),
+    "{school_year}",
+    "no file of this school year was read, {why}",
+    "warning"
   )
   if (!nrow(missing)) {
     return(skipped)

@@ -76,13 +76,18 @@ group_type_sql <- function(column = "subgroup") {
   )
 }
 
+# The start of the select of every *_cells_sql() below: the organisation columns (`none` where one does not apply) and how the cell was published.
+CELLS_SELECT <- str_c(
+  "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
+  "coalesce(school_mident, 'none') as school_mident, coalesce(school_name, 'none') as school_name, ",
+  "assessment, eligibility, administration, language, record_status, is_provisional, "
+)
+
 # The year's own achievement cells with the columns of the spine filled (`none` where an organisation column does not apply).
 # The subject of Grade 9 and Grade 10 is spelled out. Grade 9 has one subject, mathematics. Grade 10 has one test, the literacy test (EQAO publishes subject none for them).
 achievement_cells_sql <- function() {
   str_c(
-    "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
-    "coalesce(school_mident, 'none') as school_mident, coalesce(school_name, 'none') as school_name, ",
-    "assessment, eligibility, administration, language, record_status, is_provisional, ",
+    CELLS_SELECT,
     "case assessment when 'G9' then 'mathematics' when 'G10' then 'literacy' else subject end as subject, ",
     "subgroup, indicator, category, category_order, is_rollup, count, count_na_reason, percent, percent_na_reason ",
     "from {published_cells} where reporting_window = 'current' and product = 'achievement'"
@@ -603,9 +608,7 @@ profile_sql <- function() {
 # The questionnaire cells with the columns of the spine filled. `respondent` says who answered.
 questionnaire_cells_sql <- function() {
   str_c(
-    "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
-    "coalesce(school_mident, 'none') as school_mident, coalesce(school_name, 'none') as school_name, ",
-    "assessment, eligibility, administration, language, record_status, is_provisional, ",
+    CELLS_SELECT,
     "case when product = 'student_questionnaire' then 'student' when assessment = 'TQ' then 'teacher' else 'principal' end as respondent, ",
     "subject, case when assessment = 'TQ' then grade else 'none' end as grade_taught, school_level, ",
     "indicator as question, category as response, subgroup, count, count_na_reason, percent, percent_na_reason ",
@@ -693,9 +696,8 @@ STAT_COLUMNS <- c(
 # The strand cells with the group they are for: everyone, a student group (subgroup), or the students at one achievement level (the level is the group).
 strand_cells_sql <- function() {
   str_c(
-    "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
-    "coalesce(school_mident, 'none') as school_mident, coalesce(school_name, 'none') as school_name, ",
-    "assessment, eligibility, administration, language, record_status, is_provisional, 'mathematics' as subject, indicator, ",
+    CELLS_SELECT,
+    "'mathematics' as subject, indicator, ",
     "case when category <> 'none' then 'achievement_level' when subgroup = 'all' then 'none' else ",
     group_type_sql(),
     " end as group_type, ",
@@ -793,9 +795,7 @@ LEVEL_LABELS <- c("below_level_1", "level_1", "level_2", "level_3", "level_4")
 # The pairs are Grade 6 from Grade 3, Grade 9 from Grade 6, and Grade 10 from Grade 6. `assessment` is the later grade. `cohort` names the pair.
 cohort_cells_sql <- function() {
   str_c(
-    "select school_year, release, org_level, coalesce(board_mident, 'none') as board_mident, coalesce(board_name, 'none') as board_name, ",
-    "coalesce(school_mident, 'none') as school_mident, coalesce(school_name, 'none') as school_name, ",
-    "assessment, eligibility, administration, language, record_status, is_provisional, ",
+    CELLS_SELECT,
     "case assessment when 'G6' then 'G3_G6' when 'G9' then 'G6_G9' when 'G10' then 'G6_G10' end as cohort, subject, indicator, ",
     "category, from_category, count, count_na_reason, percent, percent_na_reason ",
     "from {published_cells} where product = 'cohort' and reporting_window = 'current'"

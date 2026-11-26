@@ -57,12 +57,10 @@ build.qmd          the log of the build: the verdicts of the four documents
 _01_raw.qmd        stage 1: every CSV as a parquet file of the same cells, and a report of what was found
 _02_tidy.qmd       stage 2: names and values made readable, the tidy tables, the checks, the database
 setup.qmd, about.qmd   these two pages
-R/                 the helper functions the documents load: spec.R (spec reader and file-name rules), lint.R (spec linter),
-                   files.R (find, classify and read the files), tables.R (table names, keys, descriptions), catalog.R (the database),
-                   dictionary.R (where the dataset is, for the pages of the site, which the examples do not need), build.R (the verdicts), and the scripts
-                   that run before and after the render
-spec/              one hand-written YAML per school year, and tidy.yaml with what does not change. spec/README.md says how to update one
-tests/testthat/    the checks that run first: the computer, and the file names in data_raw/
+R/                 the scripts that run before and after the render (pre_render.R, post_render.R)
+spec/              your own specs, if any: a file here replaces the package's spec of the same name. spec/README.md says how; lint_spec.R checks one
+tests/testthat/    the checks that run first: the computer, the package version, and the file names in data_raw/
+_eqaoetl.csv       the files eqaoetl::eqao_project() copied, and the package version (eqao_update() reads it)
 styles/            the colours of the site
 data_raw/          PUT THE EQAO FILES HERE (not tracked by git because it holds student data)
 data_clean/        what is written when EQAO_DATA is not set (not tracked by git)
@@ -96,7 +94,8 @@ so the data documents itself. The dictionary pages of this site show the same de
 | How the numbers of a cell are paired | `_02_tidy.qmd` section 4 (`results-pair`) |
 | The back-fill of the achievement level | `_02_tidy.qmd` section 5 (`backfill`) |
 | What is checked about the result | `_02_tidy.qmd` section 7 |
-| How a school year's files and columns are read | `spec/<school_year>.yaml` (see `spec/README.md`). Lint an edit with `Rscript spec/lint_spec.R spec/<year>.yaml` |
+| How a school year's files and columns are read | the package's specs, `system.file("spec", package = "eqaoetl")`, or your own copy in `spec/` (see `spec/README.md`). Lint an edit with `Rscript spec/lint_spec.R spec/<year>.yaml` |
+| The helper functions the documents call | the package eqaoetl: `ls("package:eqaoetl")` lists them, and typing a name without brackets (`read_spec`) prints its code. Its source is the folder `R/` of the package's source file |
 
 ## Tested with
 

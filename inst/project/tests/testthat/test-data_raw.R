@@ -11,16 +11,8 @@ test_that("data_raw/ holds files", {
 test_that("every file name is recognised by a spec", {
   skip_if(length(raw_files()) == 0, "data_raw/ is empty")
   suppressPackageStartupMessages(library(tidyverse))
-  source(file.path(root, "R", "spec.R"))
-  source(file.path(root, "R", "files.R"))
-  specs <- map(
-    list.files(
-      file.path(root, "spec"),
-      pattern = "^[0-9]{4}-[0-9]{4}\\.yaml$",
-      full.names = TRUE
-    ),
-    read_spec
-  )
+  library(eqaoetl)
+  specs <- read_specs(file.path(root, "spec"))
 
   names <- raw_names(raw_files())
   expect_gt(

@@ -1,0 +1,7 @@
+^\.Rprofile$
+^\.gitattributes$
+^inst/project/data_raw/(?!README\.md$)
+^inst/project/data_clean/(?!README\.md$)
+^inst/project/_site$
+^inst/project/\.quarto$
+^LICENSE\.md$
