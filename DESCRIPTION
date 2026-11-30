@@ -1,18 +1,22 @@
 Package: eqaoetl
-Title: Tidy EQAO Results From the Files EQAO Provides
-Version: 0.8.0
+Title: Tidy EQAO Results from the Files EQAO Provides
+Version: 1.0.0
 Authors@R: person("Jason", "Locklin", email = "Jason@Locklin.science", role = c("aut", "cre"))
-Description: Reads the EQAO files of a school board into a tidy,
-    self-documenting dataset (parquet and DuckDB) with Quarto documents.
-    The package holds the helpers, the school-year specs (inst/spec) and the
-    Quarto project (inst/project) that eqao_project() copies into a folder of
-    your own; eqao_update() brings that folder up to date after the package is.
+Description: Reads the files that Ontario's Education Quality and
+    Accountability Office (EQAO) sends a school board into a tidy,
+    self-documenting dataset ('Parquet' files and a 'DuckDB' database),
+    built by 'Quarto' documents. eqao_project() copies the project into a
+    folder of your own; eqao_update() brings it up to date after the package
+    is updated.
 Depends:
-    R (>= 4.3.0)
+    R (>= 4.6.0)
 License: MIT + file LICENSE
+URL: https://github.com/JasonLocklin/eqaoetl
+BugReports: https://github.com/JasonLocklin/eqaoetl/issues
 Encoding: UTF-8
-SystemRequirements: Quarto (>= 1.4)
+SystemRequirements: Quarto (>= 1.10)
 Collate:
+    'eqaoetl-package.R'
     'spec.R'
     'files.R'
     'tables.R'
@@ -35,8 +39,6 @@ Imports:
     duckdb,
     fs,
     ggplot2,
-    ggrepel,
-    gt,
     jsonlite,
     knitr,
     purrr,
@@ -44,10 +46,14 @@ Imports:
     rlang,
     rmarkdown,
     rprojroot,
-    scales,
     stringr,
     testthat,
     tibble,
     tidyr,
     tidyverse,
     yaml
+Roxygen: list(markdown = TRUE, roclets = "rd")
+Config/roxygen2/version: 8.1.1
+Config/testthat/edition: 3
+Suggests: 
+    withr

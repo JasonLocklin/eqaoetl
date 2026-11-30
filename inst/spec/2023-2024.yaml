@@ -9,6 +9,7 @@ registered_count_rule:
 
 # ---- files -------------------------------------------------------------------------------------
 # {file_year} and {release} are filled in by the pipeline. Every input file must match one rule.
+# part_of: a rule split off another for some of its files; stage 1 counts its files as that rule's when it looks for missing files.
 fragments:
   release: '(?<org>[BP])(?<suppression>[01])E(?<board>\d{5})?'
   embargo: '(?<embargo>_Embargoed)?'      # board B0 files only. An embargoed file is used only if no final exists
@@ -22,7 +23,7 @@ files:
   - {id: g3_sq_1, pattern: '^G3_{file_year}_{release}_SQ_1\.csv$', assessment: G3, product: student_questionnaire}
   - {id: g3_sq_2, pattern: '^G3_{file_year}_{release}_SQ_2\.csv$', assessment: G3, product: student_questionnaire}
   - {id: g3_sq_3, pattern: '^G3_{file_year}_(?!P0E_SQ_3\.csv$){release}_SQ_3\.csv$', assessment: G3, product: student_questionnaire}
-  - {id: g3_sq_3_p0e, pattern: '^G3_{file_year}_(?<org>P)(?<suppression>0)E_SQ_3\.csv$', assessment: G3, product: student_questionnaire}   # header repeats two columns (duplicate_columns below)
+  - {id: g3_sq_3_p0e, pattern: '^G3_{file_year}_(?<org>P)(?<suppression>0)E_SQ_3\.csv$', assessment: G3, product: student_questionnaire, part_of: g3_sq_3}   # header repeats two columns (duplicate_columns below)
   - {id: g3_sq_4, pattern: '^G3_{file_year}_{release}_SQ_4\.csv$', assessment: G3, product: student_questionnaire}
   - {id: g3_sq_5, pattern: '^G3_{file_year}_{release}_SQ_5\.csv$', assessment: G3, product: student_questionnaire}
   - {id: g3_sq_6, pattern: '^G3_{file_year}_{release}_SQ_6\.csv$', assessment: G3, product: student_questionnaire}
@@ -60,7 +61,7 @@ files:
   - {id: g6_sq_17, pattern: '^G6_{file_year}_{release}_SQ_17\.csv$', assessment: G6, product: student_questionnaire}
   - {id: g6_sq_18, pattern: '^G6_{file_year}_{release}_SQ_18\.csv$', assessment: G6, product: student_questionnaire}
   - {id: g6_sq_19, pattern: '^G6_{file_year}_(?!P0E_SQ_19\.csv$){release}_SQ_19\.csv$', assessment: G6, product: student_questionnaire}
-  - {id: g6_sq_19_p0e, pattern: '^G6_{file_year}_(?<org>P)(?<suppression>0)E_SQ_19\.csv$', assessment: G6, product: student_questionnaire}   # header and content are those of G6_2024_P0E_SQ_18 (observed)
+  - {id: g6_sq_19_p0e, pattern: '^G6_{file_year}_(?<org>P)(?<suppression>0)E_SQ_19\.csv$', assessment: G6, product: student_questionnaire, part_of: g6_sq_19}   # header and content are those of G6_2024_P0E_SQ_18 (observed)
   - {id: g6_sq_20, pattern: '^G6_{file_year}_{release}_SQ_20\.csv$', assessment: G6, product: student_questionnaire}
   - {id: g6_sq_21, pattern: '^G6_{file_year}_{release}_SQ_21\.csv$', assessment: G6, product: student_questionnaire}
   - {id: g10_fte_main, pattern: '^G10_{file_year}_FTE_{release}{embargo}\.csv$', assessment: G10, product: achievement, eligibility: first_time_eligible}

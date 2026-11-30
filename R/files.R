@@ -315,52 +315,38 @@ name_language <- function(file_name) {
 # `read`: only its `files` (file_name, id) is used, so the plan of a run can be checked before any file is read.
 check_files_found <- function(read, specs) {
   by_year <- specs_by(specs, "file_year")
-  assessment_of <- \(year, id) {
-    pluck(file_rule(by_year[[year]], id), "assessment")
-  }
-  # the page speaks of school years (2024-2025), not of the spring year of the file names
-  school_year_of <- \(year) map_chr(year, \(y) by_year[[y]]$school_year)
   found <- read$files |>
     transmute(
       file_year = as.character(spec_year_of(file_name)),
-      id,
+      # a rule split off another (`part_of`) stands for that rule: its files are not missing from it
+      id = map2_chr(file_year, id, \(year, id) {
+        pluck(file_rule(by_year[[year]], id), "part_of") %||% id
+      }),
       org_level = name_org_level(file_name),
-      language = name_language(file_name)
+      language = name_language(file_name),
+      release = name_release(file_name)
     )
-  # the release the flow reads, from the names read (NA when they are of both, as in a test of the check alone)
-  digit <- unique(na.omit(name_release(read$files$file_name)))
-  digit <- if (length(digit) == 1) digit else NA_character_
-  # a rule with a year whose spec has no files at all is not compared in that year: the skipped years below say so
-  read_years <- unique(found$file_year)
-  missing <- found |>
-    distinct(id, org_level, language) |>
-    crossing(file_year = read_years) |>
-    filter(map2_lgl(id, file_year, \(id, year) {
-      !is.null(assessment_of(year, id))
-    })) |>
-    # not a rule that reads the other release only
-    filter(map2_lgl(id, file_year, \(id, year) {
-      rule_reads_release(file_rule(by_year[[year]], id), by_year[[year]], digit)
-    })) |>
-    anti_join(found, by = c("id", "org_level", "language", "file_year")) |>
-    mutate(assessment = map2_chr(file_year, id, assessment_of))
-  # the school years of the specs with no file read: inside the range of the years read, and before and after it
-  spec_years <- as.integer(names(by_year))
-  skipped_years <- if (length(read_years)) {
-    setdiff(spec_years, as.integer(read_years))
-  } else {
-    integer()
+  bind_rows(years_not_read(by_year, found), files_missing(by_year, found))
+}
+
+# The page speaks of school years (2024-2025), not of the spring year of the file names.
+school_year_of_file_year <- function(by_year, file_year) {
+  map_chr(file_year, \(year) by_year[[year]]$school_year)
+}
+
+# The school years of the specs with no file read (`found`, of check_files_found()): inside the range of the years read, and before and after it.
+years_not_read <- function(by_year, found) {
+  read_years <- as.integer(unique(found$file_year))
+  if (!length(read_years)) {
+    return(no_findings())
   }
-  # map_lgl() over no skipped year calls nothing: min() and max() of no year read would warn
-  inside <- map_lgl(skipped_years, \(y) {
-    y > min(as.integer(read_years)) && y < max(as.integer(read_years))
-  })
-  skipped <- flag(
+  years <- setdiff(as.integer(names(by_year)), read_years)
+  flag(
     "files_found",
     tibble(
-      school_year = school_year_of(as.character(skipped_years)),
+      school_year = school_year_of_file_year(by_year, as.character(years)),
       why = if_else(
-        inside,
+        years > min(read_years) & years < max(read_years),
         "though earlier and later years have files",
         "though its spec exists"
       )
@@ -369,23 +355,42 @@ check_files_found <- function(read, specs) {
     "no file of this school year was read, {why}",
     "warning"
   )
+}
+
+# The file rules (with their organisation level and language) of `found` that a year read misses though its spec has them: one finding per year and
+# assessment, an error when the year has no file of that assessment at all. A year with no file at all is years_not_read()'s.
+files_missing <- function(by_year, found) {
+  of_rule <- \(year, id, field) pluck(file_rule(by_year[[year]], id), field)
+  # the release the flow reads, from the names read (NA when they are of both, as in a test of the check alone)
+  digit <- unique(na.omit(found$release))
+  digit <- if (length(digit) == 1) digit else NA_character_
+  # not a rule the year's spec lacks, nor one that reads the other release only
+  expected <- \(id, year) {
+    rule <- file_rule(by_year[[year]], id)
+    !is.null(rule) && rule_reads_release(rule, by_year[[year]], digit)
+  }
+  missing <- found |>
+    distinct(id, org_level, language) |>
+    crossing(file_year = unique(found$file_year)) |>
+    filter(map2_lgl(id, file_year, expected)) |>
+    anti_join(found, by = c("id", "org_level", "language", "file_year"))
   if (!nrow(missing)) {
-    return(skipped)
+    return(no_findings())
   }
   present <- found |>
-    mutate(assessment = map2_chr(file_year, id, assessment_of)) |>
-    distinct(file_year, assessment)
+    transmute(
+      year_assessment = str_c(
+        file_year,
+        map2_chr(file_year, id, \(y, i) of_rule(y, i, "assessment"))
+      )
+    )
   holes <- missing |>
-    # `whole`: the year has no file of the assessment at all
     mutate(
-      whole = !paste(file_year, assessment) %in%
-        paste(present$file_year, present$assessment),
+      assessment = map2_chr(file_year, id, \(y, i) of_rule(y, i, "assessment")),
       what = str_c(
         assessment,
         " ",
-        map2_chr(file_year, id, \(y, i) {
-          pluck(file_rule(by_year[[y]], i), "product")
-        }),
+        map2_chr(file_year, id, \(y, i) of_rule(y, i, "product")),
         " (file rule ",
         id,
         "; ",
@@ -398,24 +403,29 @@ check_files_found <- function(read, specs) {
     summarise(
       ids = str_c(what, collapse = ", "),
       n = n(),
-      whole = first(whole),
       .by = c(file_year, assessment)
     ) |>
-    transmute(
-      severity = if_else(whole, "error", "warning"),
-      check = "files_found",
-      where = str_c(school_year_of(file_year), " ", assessment),
-      message = if_else(
-        whole,
-        str_c(
-          "no file of this assessment was read, but other years have ",
-          n,
-          " (",
-          ids,
-          ")"
-        ),
-        str_c(n, " file(s) read in other years are missing: ", ids)
-      )
+    mutate(
+      where = str_c(
+        school_year_of_file_year(by_year, file_year),
+        " ",
+        assessment
+      ),
+      whole = !str_c(file_year, assessment) %in% present$year_assessment
     )
-  bind_rows(skipped, holes)
+  bind_rows(
+    flag(
+      "files_found",
+      filter(holes, whole),
+      "{where}",
+      "no file of this assessment was read, but other years have {n} ({ids})"
+    ),
+    flag(
+      "files_found",
+      filter(holes, !whole),
+      "{where}",
+      "{n} file(s) read in other years are missing: {ids}",
+      "warning"
+    )
+  )
 }

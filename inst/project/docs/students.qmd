@@ -1,0 +1,326 @@
+---
+title: "Student records"
+execute:
+  echo: true
+  fig-width: 7
+  fig-height: 4
+---
+
+One row per student, from EQAO's student files. These tables are in the restricted dataset only, and they hold personal data: keep names and
+student numbers out of anything you share.
+
+**Tables on this page:** [student_results](../dictionary/tables/student_results.qmd) (one row per student and subject, with the student's school,
+gender, IEP and other details beside the result), [student_answers](../dictionary/tables/student_answers.qmd) (the questionnaire answers),
+[students](../dictionary/tables/students.qmd) (one row per student record, for counts of students rather than results),
+[student_other_attempts](../dictionary/tables/student_other_attempts.qmd) (the sittings that are not the student's result) and
+[results](../dictionary/tables/results.qmd) (to compare with EQAO's own figures).
+
+Two rules keep the counts right:
+
+- Filter on `subject` before you count students. A Grade 3 student has a row for reading, writing, mathematics and `overall`.
+- Grades 3 and 6 share the assessment `G36` in the student tables, and `grade` tells them apart.
+
+{{< include _setup.qmd >}}
+
+The Grade 9 mathematics students of this year. A few students wrote in the winter and again in the spring, so keeping the spring sitting counts each
+student once.
+
+```{r}
+g9_math <- tbl(con, "student_results") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    subject == "mathematics",
+    administration == "spring"
+  )
+```
+
+## 1. How many students reached each level?
+
+`level_order` puts the levels in order: `below_level_1` is 0, `level_1` is 1, up to `level_4`, which is 4.
+
+```{r}
+g9_math |>
+  filter(!is.na(level)) |>
+  count(level, level_order) |>
+  collect() |>
+  ggplot(aes(fct_reorder(level, level_order), n)) +
+  geom_col() +
+  labs(title = "Grade 9 mathematics", x = NULL, y = "Students")
+```
+
+## 2. Why do some students have no level?
+
+A student with no level has the reason beside it, in `level_na_reason` (absent, exempt, ...).
+
+```{r}
+g9_math |>
+  filter(is.na(level)) |>
+  count(reason = level_na_reason) |>
+  arrange(desc(n)) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 3. Do girls and boys differ in the share at level 3 or 4?
+
+The student's details are on the same row as the result, so any detail can split the students: change `gender` to `iep` or `language_learner`.
+
+```{r}
+g9_math |>
+  filter(!is.na(level)) |>
+  summarise(
+    students = n(),
+    level_3_or_4 = 100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
+    .by = gender
+  ) |>
+  collect() |>
+  knitr::kable(digits = 1)
+```
+
+## 4. How do the dot scores spread within each level?
+
+The level is one of four bands. The dot score places the student inside the band. EQAO sometimes writes it as a range (2.1-2.9) or a code: those
+stay out of the numbers (`NA`).
+
+```{r}
+g9_math |>
+  filter(!is.na(level)) |>
+  select(level, level_order, dot_score) |>
+  collect() |>
+  mutate(dot = suppressWarnings(as.numeric(dot_score))) |>
+  summarise(
+    students = n(),
+    with_a_number = sum(!is.na(dot)),
+    mean_dot = mean(dot, na.rm = TRUE),
+    .by = c(level, level_order)
+  ) |>
+  arrange(level_order) |>
+  knitr::kable(digits = 2)
+```
+
+## 5. Which first-time eligible students of a school were not yet successful on the OSSLT?
+
+A working list for one school. The line marked below replaces the names and numbers, so the page can be shared. Delete it only for a private list.
+
+```{r}
+osslt_school <- tbl(con, "student_results") |>
+  filter(school_year == latest, assessment == "G10") |>
+  count(school_mident) |>
+  collect() |>
+  arrange(desc(n), school_mident) |>
+  pull(school_mident) |>
+  first()
+
+tbl(con, "student_results") |>
+  filter(
+    school_year == latest,
+    assessment == "G10",
+    school_mident == osslt_school,
+    eligibility_status == "first_time_eligible",
+    osslt_outcome == "not_yet_successful"
+  ) |>
+  select(first_name, last_name, student_oen, iep, osslt_scale_score) |>
+  arrange(last_name, first_name) |>
+  collect() |>
+  mutate(first_name = "First", last_name = "Last", student_oen = "123456789") |> # delete for a private list
+  head(10) |>
+  knitr::kable()
+```
+
+## 6. How did first-time eligible students with and without an IEP do on the OSSLT?
+
+The OSSLT has one row per student (subject `literacy`), with the IEP on the same row.
+
+```{r}
+tbl(con, "student_results") |>
+  filter(
+    school_year == latest,
+    assessment == "G10",
+    eligibility_status == "first_time_eligible"
+  ) |>
+  count(iep, osslt_outcome) |>
+  collect() |>
+  pivot_wider(names_from = osslt_outcome, values_from = n, values_fill = 0) |>
+  knitr::kable()
+```
+
+## 7. How do the same students' Grade 6 and Grade 9 levels compare?
+
+A student's results in different assessments share the `student_oen`. `pivot_wider()` puts them side by side: one row per student, a column per
+assessment. Grade 6 is the assessment `G36` with `grade == "6"`.
+
+```{r}
+tbl(con, "student_results") |>
+  filter(
+    subject == "mathematics",
+    level_order >= 1,
+    (assessment == "G36" & grade == "6") | assessment == "G9"
+  ) |>
+  select(student_oen, assessment, level_order) |>
+  collect() |>
+  pivot_wider(
+    id_cols = student_oen,
+    names_from = assessment,
+    values_from = level_order,
+    values_fn = max
+  ) |>
+  drop_na(G36, G9) |>
+  count(grade_6_level = G36, grade_9_level = G9) |>
+  pivot_wider(
+    names_from = grade_9_level,
+    values_from = n,
+    names_prefix = "grade_9_level_",
+    values_fill = 0
+  ) |>
+  arrange(grade_6_level) |>
+  knitr::kable()
+```
+
+## 8. Do students who feel they belong at school reach higher levels?
+
+`student_answers` has one row per student and question. `attempt_id` joins it to `student_results`: one answer meets one result, so the join adds no
+rows.
+
+```{r}
+tbl(con, "student_answers") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    question == "feel_belong_at_school",
+    !is.na(response_order)
+  ) |>
+  select(attempt_id, response, response_order) |>
+  inner_join(
+    g9_math |> filter(!is.na(level)) |> select(attempt_id, level_order),
+    by = "attempt_id"
+  ) |>
+  summarise(
+    students = n(),
+    level_3_or_4 = 100 * mean(if_else(level_order >= 3, 1, 0), na.rm = TRUE),
+    .by = c(response_order, response)
+  ) |>
+  arrange(response_order) |>
+  collect() |>
+  knitr::kable(digits = 1)
+```
+
+## 9. What share of registered students fully participated, by gender?
+
+EQAO publishes no participation rate by group, but `students` has the two columns it needs: `counts_as_registered_any_subject` and
+`counts_as_fully_participating_any_subject`. They are `NA` in the years the files cannot say (2021-2022, 2022-2023 and Grade 9 of 2023-2024), and
+the filter leaves those out.
+
+```{r}
+tbl(con, "students") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    counts_as_registered_any_subject
+  ) |>
+  summarise(
+    registered = n(),
+    fully_participating = sum(
+      if_else(counts_as_fully_participating_any_subject, 1L, 0L),
+      na.rm = TRUE
+    ),
+    .by = gender
+  ) |>
+  mutate(rate = 100 * fully_participating / registered) |>
+  arrange(gender) |>
+  collect() |>
+  knitr::kable(digits = 1)
+```
+
+## 10. Do my counts match EQAO's?
+
+EQAO leaves some students out of its figures (for example a student who lives outside Ontario). `counts_in_overall_fully_participating` is
+TRUE on the rows EQAO counts, so counting those rows gives EQAO's `fully_participating_count`. Here the two sit side by side for the board's Grade 9
+mathematics.
+
+```{r}
+counted <- tbl(con, "student_results") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    subject == "mathematics",
+    board_mident == board_id,
+    counts_in_overall_fully_participating
+  ) |>
+  count(name = "from_student_records") |>
+  collect()
+
+published <- tbl(con, "results") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    subject == "mathematics",
+    org_level == "board",
+    board_mident == board_id
+  ) |>
+  select(published_by_eqao = fully_participating_count) |>
+  collect()
+
+bind_cols(counted, published) |> knitr::kable()
+```
+
+A few Grade 9 students who wrote twice are counted twice in EQAO's figures, and both sittings are rows here. For an analysis of students, keep one
+result each with `filter(best_sitting)`. The [student_results](../dictionary/tables/student_results.qmd) page explains the rule.
+
+## 11. How many Grade 10 students wrote in the fall and in the spring?
+
+A Grade 10 student can write in the fall and again in the spring. The sitting that is the student's result is in `student_results`, the other in
+`student_other_attempts`, with the same columns. EQAO's fall and spring counts include both, so `union_all()` stacks the two tables first.
+
+```{r}
+sittings <- union_all(
+  tbl(con, "student_results") |>
+    filter(assessment == "G10") |>
+    select(
+      school_year,
+      eligibility_status,
+      administration,
+      counts_in_administration_fully_participating
+    ),
+  tbl(con, "student_other_attempts") |>
+    filter(assessment == "G10") |>
+    select(
+      school_year,
+      eligibility_status,
+      administration,
+      counts_in_administration_fully_participating
+    )
+)
+
+counted <- sittings |>
+  filter(
+    counts_in_administration_fully_participating,
+    eligibility_status == "first_time_eligible"
+  ) |>
+  count(school_year, administration, name = "from_student_records") |>
+  collect()
+
+published <- tbl(con, "results") |>
+  filter(
+    assessment == "G10",
+    org_level == "board",
+    board_mident == board_id,
+    eligibility == "first_time_eligible",
+    administration %in% c("fall", "spring")
+  ) |>
+  select(
+    school_year,
+    administration,
+    published_by_eqao = fully_participating_count
+  ) |>
+  collect()
+
+inner_join(published, counted, by = c("school_year", "administration")) |>
+  arrange(school_year, administration) |>
+  knitr::kable()
+```
+
+```{r}
+#| include: false
+dbDisconnect(con)
+```

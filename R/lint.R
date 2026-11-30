@@ -262,6 +262,8 @@ check_file_rules <- function(spec) {
       is.null(rule$product) ||
       is.null(rule$pattern)
   }
+  parts <- unlist(map(spec$files, "part_of"))
+  no_whole <- setdiff(parts, ids)
   no_block <- setdiff(ids, names(spec$columns))
   no_rule <- setdiff(names(spec$columns), ids)
   bind_rows(
@@ -279,6 +281,14 @@ check_file_rules <- function(spec) {
         "file rules",
         unique(ids[duplicated(ids)]),
         "file rule id used twice"
+      )
+    },
+    if (length(no_whole)) {
+      finding(
+        "error",
+        "file rules",
+        no_whole,
+        "part_of names no file rule of this spec"
       )
     },
     if (length(no_block)) {

@@ -4,22 +4,23 @@ test_that("R is recent enough", {
   expect_gte(getRversion(), MIN_R)
 })
 
-test_that("Quarto is installed", {
+test_that("Quarto is installed, and recent enough", {
   quarto <- Sys.which("quarto")
   expect_true(
     nzchar(quarto),
     info = "Quarto is not on the PATH: install it from https://quarto.org and open a new terminal"
   )
   version <- trimws(system2(quarto, "--version", stdout = TRUE)[1])
-  if (numeric_version(version) < MIN_QUARTO) {
-    warning(
+  expect_true(
+    numeric_version(version) >= MIN_QUARTO,
+    info = paste0(
       "Quarto ",
       version,
-      ": the documents were tested with 1.8; ",
+      " is too old: install ",
       MIN_QUARTO,
-      " or newer is expected"
+      " or newer from https://quarto.org"
     )
-  }
+  )
 })
 
 test_that("the package eqaoetl is installed, and this folder holds the files it ships", {

@@ -5,3 +5,4 @@
 ^inst/project/_site$
 ^inst/project/\.quarto$
 ^LICENSE\.md$
+^\.github$

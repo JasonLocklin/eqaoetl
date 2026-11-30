@@ -6,12 +6,13 @@ This page shows how to install the package, make a project folder, build the dat
 
 ## First run
 
-1. Install [R](https://cran.r-project.org) 4.3 or newer and [Quarto](https://quarto.org) 1.4 or newer (tested with R 4.5 and Quarto 1.8). On Windows, tick
-   "add to PATH" for Quarto. Then install the package eqaoetl from the file you were sent (`eqaoetl_<version>.tar.gz`). In R:
+1. Install [R](https://cran.r-project.org) 4.6 or newer and [Quarto](https://quarto.org) 1.10 or newer. On Windows, tick
+   "add to PATH" for Quarto. Then install the package eqaoetl from GitHub, or from a file you were sent (`eqaoetl_<version>.tar.gz`). In R:
 
    ```r
    install.packages("pak")
-   pak::pak("local::C:/Downloads/eqaoetl_0.8.0.tar.gz")   # the path of the file you were sent
+   pak::pak("JasonLocklin/eqaoetl")
+   # or: pak::pak("local::C:/Downloads/eqaoetl_1.0.0.tar.gz")   # the path of the file you were sent
    ```
 
    It installs the R packages it needs too, so it needs an internet connection. Then make the project folder (it must not exist yet, or be empty):
@@ -64,10 +65,10 @@ use `eqaoetl::eqao_project("C:/EQAO", copy_spec = TRUE)`.
 |---|---|---|
 | `quarto: command not found` | Quarto is not on the PATH | Reinstall Quarto with "add to PATH" and open a new terminal. `quarto --version` should print a version. |
 | `there is no package called ...` | The package eqaoetl, or one it needs, is not installed | Install the package again (First run, step 1). |
-| "made or updated with another version of eqaoetl" | The package was updated, the project folder was not | Run `eqaoetl::eqao_update("C:/EQAO")` (Updating, below). |
-| A file is "matched by no file rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
-| "no spec for the year in the file name" | A new school year | Update the package (below): new school years arrive with it. If you cannot wait, `spec/README.md`, "Updating for a new school year". |
-| A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`, so keep free disk space. |
+| "this folder was made or updated with eqaoetl ... ships other files" | The package was updated, the project folder was not | Run `eqaoetl::eqao_update("C:/EQAO")` (Updating, above). |
+| A file "matches no file rule and no ignore rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
+| "no spec for the year in the file name" | A new school year | Update the package (Updating, above): new school years arrive with it. If you cannot wait, `spec/README.md`, "Updating for a new school year". |
+| A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`, so keep free disk space: at least 5 GB, and 3 times the size of `data_raw/`. |
 | "the student tables have no row for it ... so the build stops" | `data_raw/` holds the summary files of an assessment and school year, but not its student file (`_ISD_SQ_`) | Add that student file, or remove the summary files of that assessment and year. The build checks every published count against the students, so it needs both. |
 | "holds files this document did not write" | Something else is in `<EQAO_DATA>/<flow>/raw/` | Move it away. The build rebuilds that folder from scratch every time. |
 | "There is no restricted dataset in ..." | The dictionary or an example cannot find the data | Check that `EQAO_DATA` is set (`Sys.getenv("EQAO_DATA")`) and that the build ended OK. |
@@ -92,4 +93,4 @@ con.sql("SET file_search_path = '<the folder>'")
 DuckDB 1.x cannot open a database file written by DuckDB 2.0 or newer. The reverse works. Open the file with the version that built it or a newer one. The parquet files read in any version.
 
 The database holds no data. If you delete it, the parquet files are all there is, except the macros, which only the database has.
-The [examples](docs/examples.qmd) answer common questions with dplyr on DuckDB. The first ones show the same code on the parquet files with arrow.
+The [examples](docs/start_here.qmd) answer common questions with dplyr on DuckDB.

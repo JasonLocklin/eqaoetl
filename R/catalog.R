@@ -198,7 +198,9 @@ object_rows <- function(
 
 # The dictionary's descriptions as comments on the tables (views over their parquet files), the dictionary table and their columns. DuckDB shows them in
 # duckdb_views(), duckdb_columns() and the COMMENT columns of information_schema.tables and .columns, where GUI tools read them.
-comment_catalog <- function(con, dictionary) {
+# `schema`: the attached database the objects are in (one name, quoted as one identifier: "eqao", never "eqao.main"); none for the default.
+comment_catalog <- function(con, dictionary, schema = NULL) {
+  prefix <- if (is.null(schema)) "" else str_c(sql_name(schema), ".")
   objects <- dictionary |>
     filter(is.na(column_name), kind != "macro", !is.na(description))
   pwalk(objects, \(name, kind, description, ...) {
@@ -208,6 +210,7 @@ comment_catalog <- function(con, dictionary) {
         "comment on ",
         kind,
         " ",
+        prefix,
         sql_name(name),
         " is ",
         sql_text(description)
@@ -221,6 +224,7 @@ comment_catalog <- function(con, dictionary) {
       con,
       str_c(
         "comment on column ",
+        prefix,
         sql_name(name),
         ".",
         sql_name(column_name),

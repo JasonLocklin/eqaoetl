@@ -62,7 +62,8 @@ org_label <- function(x) {
 group_label <- function(x) str_c(org_label(x), " ", x$subject)
 
 # P1: the participation statuses add up to the registered students (Grade 10: without the exempt).
-sum_participation <- function(participation) {
+# `tolerant_levels`: the organisation levels that may be PARTICIPATION_PROVINCE_TOLERANCE students off (the open-data build passes all three).
+sum_participation <- function(participation, tolerant_levels = "province") {
   off <- participation |>
     summarise(
       total = sum(count, na.rm = TRUE),
@@ -79,7 +80,7 @@ sum_participation <- function(participation) {
         total
       ),
       tolerance = if_else(
-        org_level == "province",
+        org_level %in% !!tolerant_levels,
         !!PARTICIPATION_PROVINCE_TOLERANCE,
         0L
       )
@@ -324,10 +325,12 @@ sum_transitions <- function(cohorts, cohort_transitions) {
 }
 
 # Every sum whose tables were built. `tables`: the named list of lazy tables of _02_tidy.qmd.
-sum_checks <- function(tables) {
+sum_checks <- function(tables, tolerant_levels = "province") {
   has <- \(...) all(c(...) %in% names(tables))
   bind_rows(
-    if (has("participation")) sum_participation(tables$participation),
+    if (has("participation")) {
+      sum_participation(tables$participation, tolerant_levels)
+    },
     if (has("levels")) sum_levels(tables$levels, "levels"),
     if (has("levels_by_group")) {
       sum_levels(tables$levels_by_group, "levels_by_group")

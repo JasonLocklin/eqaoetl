@@ -149,7 +149,8 @@ found <- walk_folder(csv_dir, \(p) str_remove(p, fixed(str_c(csv_dir, "/")))) |>
     is_csv = is_data(path),
     bytes = file.size(path)
   )
-skipped_non_csv <- found |> filter(!is_csv)
+# the README.md that eqao_project() puts in the folder is not a stray file
+skipped_non_csv <- found |> filter(!is_csv, source != "README.md")
 csvs <- found |> filter(is_csv)
 add_findings(flag(
   "no_files",

@@ -1,4 +1,4 @@
-# One site: the data dictionary (the home page), the examples, the build of the dataset (the four documents that write it) and how to set it up.
+# One site: the data dictionary (the home page), the examples (first in the menus), the build of the dataset (the four documents that write it) and how to set it up.
 # `quarto render` in this folder checks the computer (R/pre_render.R), builds the dataset into EQAO_DATA, then writes the site to _site/.
 # The render list is the order of rendering: the four build documents come first, because the dictionary and the examples read what they write.
 project:
@@ -46,8 +46,11 @@ project:
     - dictionary/sources.qmd
     - dictionary/changes.qmd
     - dictionary/using.qmd
-    - docs/examples.qmd
-    - docs/example_report.qmd
+    - docs/start_here.qmd
+    - docs/next_steps.qmd
+    - docs/schools.qmd
+    - docs/questionnaires.qmd
+    - docs/students.qmd
     - build.qmd
     - about.qmd
     - setup.qmd
@@ -57,10 +60,10 @@ website:
   navbar:
     background: primary
     left:
+      - text: "Examples"
+        href: docs/start_here.qmd
       - text: "Dictionary"
         href: index.qmd
-      - text: "Examples"
-        href: docs/examples.qmd
       - text: "Build"
         href: build.qmd
     right:
@@ -72,10 +75,17 @@ website:
     style: docked
     search: true
     contents:
+      - section: "Examples"
+        contents:
+          - docs/start_here.qmd
+          - docs/next_steps.qmd
+          - docs/schools.qmd
+          - docs/questionnaires.qmd
+          - docs/students.qmd
       - section: "Data dictionary"
         href: index.qmd
         contents:
-          - section: "Figures"
+          - section: "Results and participation"
             contents:
               - dictionary/tables/results.qmd
               - dictionary/tables/results_by_group.qmd
@@ -127,12 +137,6 @@ website:
               - dictionary/sources.qmd
               - dictionary/changes.qmd
               - dictionary/using.qmd
-      - section: "Analysis"
-        contents:
-          - text: "Examples"
-            href: docs/examples.qmd
-          - text: "Example report"
-            href: docs/example_report.qmd
       - section: "Build"
         href: build.qmd
         contents:

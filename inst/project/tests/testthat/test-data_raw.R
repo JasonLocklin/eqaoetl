@@ -47,8 +47,13 @@ test_that("every file name is recognised by a spec", {
       listing
     )
   )
-  expect_length(
-    setdiff(unique(classified$file_year), c(NA, map_int(specs, "file_year"))),
-    0
+  no_spec <- setdiff(
+    unique(classified$file_year),
+    c(NA, map_int(specs, "file_year"))
+  )
+  expect_equal(
+    no_spec,
+    integer(),
+    info = "file years with no spec: update the package (setup.qmd, Updating)"
   )
 })
