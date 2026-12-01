@@ -79,7 +79,7 @@ files:
   - {id: tq_main, pattern: '^TQ_{file_year}_{release}\.csv$', assessment: TQ, product: questionnaire}
   - {id: pq_main, pattern: '^PQ_{file_year}_{release}\.csv$', assessment: PQ, product: questionnaire}
   - {id: g9_isd, pattern: '^G9_{file_year}_ISD_SQ_{release}\.csv$', assessment: G9, product: isd}
-  - {id: g9_isd_cohort, pattern: '^G9_{file_year}_ISD_Cohort_{release}\.csv$', assessment: G9, product: isd_cohort}   # isd_cohort: the students of the isd file again (observed 2026-10: all of them, Grade 9 and Grade 6), so a product of its own: student_cohort_records, apart from student_attempts
+  - {id: g9_isd_cohort, pattern: '^G9_{file_year}_ISD_Cohort_{release}\.csv$', assessment: G9, product: isd_cohort}   # isd_cohort: the students of the isd file again (observed 2026-10: all of them, Grade 9 and Grade 6), so a product of its own: student_cohort_records, apart from students
   - {id: g36_isd, pattern: '^G36_{file_year}_ISD_SQ_{release}\.csv$', assessment: G36, product: isd}
   - {id: g6_isd_cohort, pattern: '^G6_{file_year}_ISD_Cohort_{release}\.csv$', assessment: G6, product: isd_cohort}
   - {id: g10_isd, pattern: '^G10_{file_year}_ISD_SQ_{release}\.csv$', assessment: G10, product: isd}

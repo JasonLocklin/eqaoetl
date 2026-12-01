@@ -21,7 +21,8 @@ pak::pak("JasonLocklin/eqaoetl")
 eqaoetl::eqao_project("C:/EQAO")   # a new project folder
 ```
 
-Copy the EQAO files into its `data_raw/` folder, then run `quarto render` in the folder. The Setup page of the rendered
+Copy the EQAO files into `etl/data_raw/`, then run `quarto render` in `etl/`. The datasets are written to `data/` and the
+site to `docs/`, both beside `etl/`. The Setup page of the rendered
 site (`setup.qmd`) explains each step, and the Build page shows the verdict of each document. After you update the
 package, run `eqaoetl::eqao_update("C:/EQAO")`.
 

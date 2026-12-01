@@ -48,7 +48,11 @@ OPTIONAL_KEYS <- c(
 # The tidy.yaml beside a spec file, else the package's.
 spec_tidy <- function(folder) {
   own <- file.path(folder, "tidy.yaml")
-  if (file.exists(own)) own else system.file("spec", "tidy.yaml", package = "eqaoetl")
+  if (file.exists(own)) {
+    own
+  } else {
+    system.file("spec", "tidy.yaml", package = "eqaoetl")
+  }
 }
 
 # Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml, which sits in the same
@@ -260,7 +264,7 @@ expand_family <- function(family, template, spec) {
       column = fill_template_rows(template, grid),
       subject = coalesce(subject, variable_subject),
       labels = family$labels %||% NA_character_,
-      table = family$table %||% "results",
+      table = family$table %||% "published_cells",
       # fixed output columns of this family, e.g. subject: mathematics
       attributes = list(family$attributes %||% list())
     ) |>

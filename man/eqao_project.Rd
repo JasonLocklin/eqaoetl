@@ -7,20 +7,20 @@
 eqao_project(path = ".", copy_spec = FALSE)
 }
 \arguments{
-\item{path}{The folder of the new project.}
+\item{path}{The top folder of the new project.}
 
 \item{copy_spec}{\code{TRUE} to copy every spec into \verb{spec/} to edit; by default the documents read the package's specs.}
 }
 \value{
-The paths of the copied files, invisibly.
+The paths of the copied files (from \verb{etl/}), invisibly.
 }
 \description{
-Copies the package's Quarto project into \code{path} (created if missing). Put the EQAO files in its \verb{data_raw/}, then run
-\verb{quarto render} there. Stops before copying anything if \code{path} is already a project or holds any file.
+Makes \code{path} (created if missing) with the package's Quarto project in \verb{etl/} and a \verb{data/} folder for the datasets. Put
+the EQAO files in \verb{etl/data_raw/}, then run \verb{quarto render} in \verb{etl/}: the site is written to \verb{docs/} beside it. Stops before copying anything if \code{path} is already a project or holds any file.
 }
 \examples{
 path <- file.path(tempdir(), "eqao")
 eqao_project(path)
-list.files(path)
+list.files(file.path(path, "etl"))
 unlink(path, recursive = TRUE)
 }

@@ -107,14 +107,14 @@ tbl(con, "results") |>
 
 ## 5. Save a table for Excel
 
-`write_csv()` writes what `collect()` gives. Excel opens the file.
+`write_xlsx()` writes what `collect()` gives to an Excel file.
 
 ```{r}
 #| eval: false
 tbl(con, "results") |>
   filter(org_level == "board", board_mident == board_id) |>
   collect() |>
-  write_csv("board_results.csv")
+  writexl::write_xlsx("board_results.xlsx")
 ```
 
 ## Where next

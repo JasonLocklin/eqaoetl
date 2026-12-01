@@ -1,4 +1,5 @@
-# The Quarto project of the package (inst/project) copied into a folder of your own, kept up to date, and the spec files the documents read.
+# The Quarto project of the package (inst/project) copied into etl/ of a folder of your own, kept up to date, and the spec files the documents read.
+# The folder: etl/ (the project), data/ (the datasets) and docs/ (the rendered site, written by quarto).
 #   eqao_project("C:/EQAO")                    a new project: the documents and pages, without the specs (they are read from the package)
 #   eqao_project("C:/EQAO", copy_spec = TRUE)  the same, with a copy of every spec in spec/ to edit
 #   eqao_update("C:/EQAO")                     after the package was updated: the files you did not edit are replaced, an edited one gets a .new beside it
@@ -7,16 +8,20 @@
 # file at the last copy or update, to see that the package changed), and the package version.
 MANIFEST <- "_eqaoetl.csv"
 
-# The files the package ships for a project: `file` (path in the project) and `from` (where it is installed). With `spec`, also the spec files
-# of those names (or every one, `TRUE`) as spec/<name>.
+# The files the package ships for a project: `file` (path from etl/; inst/top's are beside it, in ../) and `from` (where it is installed).
+# With `spec`, also the spec files of those names (or every one, `TRUE`) as spec/<name>.
 shipped_files <- function(spec = FALSE) {
-  template <- system.file("project", package = "eqaoetl", mustWork = TRUE)
-  files <- list.files(template, recursive = TRUE, all.files = TRUE)
-  # the package cannot hold a file named .gitignore: it ships as gitignore
-  out <- tibble::tibble(
-    file = sub("^gitignore$", ".gitignore", files),
-    from = file.path(template, files)
-  )
+  one <- function(folder, prefix) {
+    template <- system.file(folder, package = "eqaoetl", mustWork = TRUE)
+    files <- list.files(template, recursive = TRUE, all.files = TRUE)
+    # the package cannot hold a file named .gitignore: it ships as gitignore
+    tibble::tibble(
+      file = str_c(prefix, sub("^gitignore$", ".gitignore", files)),
+      from = file.path(template, files)
+    )
+  }
+  # the project first: etl/ must exist before a path through it
+  out <- bind_rows(one("project", ""), one("top", "../"))
   specs <- list.files(
     system.file("spec", package = "eqaoetl", mustWork = TRUE),
     full.names = TRUE
@@ -29,6 +34,12 @@ shipped_files <- function(spec = FALSE) {
     )
   }
   out
+}
+
+# The project folder of `path`: its etl/, or `path` itself when it is the etl/ folder (or is no project).
+etl_dir <- function(path) {
+  etl <- file.path(path, "etl")
+  if (file.exists(file.path(etl, MANIFEST))) etl else path
 }
 
 md5 <- function(paths) unname(tools::md5sum(paths))
@@ -52,19 +63,19 @@ read_manifest <- function(path) {
 
 #' Make an EQAO project
 #'
-#' Copies the package's Quarto project into `path` (created if missing). Put the EQAO files in its `data_raw/`, then run
-#' `quarto render` there. Stops before copying anything if `path` is already a project or holds any file.
+#' Makes `path` (created if missing) with the package's Quarto project in `etl/` and a `data/` folder for the datasets. Put
+#' the EQAO files in `etl/data_raw/`, then run `quarto render` in `etl/`: the site is written to `docs/` beside it. Stops before copying anything if `path` is already a project or holds any file.
 #'
-#' @param path The folder of the new project.
+#' @param path The top folder of the new project.
 #' @param copy_spec `TRUE` to copy every spec into `spec/` to edit; by default the documents read the package's specs.
-#' @return The paths of the copied files, invisibly.
+#' @return The paths of the copied files (from `etl/`), invisibly.
 #' @examples
 #' path <- file.path(tempdir(), "eqao")
 #' eqao_project(path)
-#' list.files(path)
+#' list.files(file.path(path, "etl"))
 #' unlink(path, recursive = TRUE)
 eqao_project <- function(path = ".", copy_spec = FALSE) {
-  if (file.exists(file.path(path, MANIFEST))) {
+  if (file.exists(file.path(etl_dir(path), MANIFEST))) {
     stop(
       path,
       " is already an EQAO project: to bring it up to date, run eqaoetl::eqao_update(\"",
@@ -82,12 +93,13 @@ eqao_project <- function(path = ".", copy_spec = FALSE) {
     )
   }
   files <- shipped_files(copy_spec)
-  copy_into(path, files)
-  write_manifest(path, files$file, md5(files$from))
+  etl <- file.path(path, "etl")
+  copy_into(etl, files)
+  write_manifest(etl, files$file, md5(files$from))
   message(
     "EQAO project made in ",
     normalizePath(path, winslash = "/"),
-    ": put the EQAO files in data_raw/, then run `quarto render` there."
+    ": put the EQAO files in etl/data_raw/, then run `quarto render` in etl/."
   )
   invisible(files$file)
 }
@@ -105,7 +117,7 @@ copy_into <- function(path, files) {
 #' For each file the package ships (and each spec the project copied from it): a missing file is copied, a file unchanged
 #' since it was copied is replaced, and an edited file is left alone with the new version written beside it as `<file>.new`.
 #'
-#' @param path The project folder.
+#' @param path The top folder of the project, or its `etl/` folder.
 #' @return A data frame of `file` and `action` (`added`, `replaced`, `unchanged` or `edited`), invisibly.
 #' @examples
 #' path <- file.path(tempdir(), "eqao")
@@ -113,13 +125,22 @@ copy_into <- function(path, files) {
 #' eqao_update(path)
 #' unlink(path, recursive = TRUE)
 eqao_update <- function(path = ".") {
-  manifest_path <- file.path(path, MANIFEST)
-  if (!file.exists(manifest_path)) {
+  path <- etl_dir(path)
+  if (!file.exists(file.path(path, MANIFEST))) {
     stop(
       path,
       " is not an EQAO project (no ",
       MANIFEST,
       "): make one with eqaoetl::eqao_project()",
+      call. = FALSE
+    )
+  }
+  # up to 1.0.0 the project was the top folder itself; its data/ and docs/ would land outside it
+  if (basename(normalizePath(path, winslash = "/")) != "etl") {
+    stop(
+      path,
+      " was made by an earlier eqaoetl, and nothing was changed: move everything in it into a new folder etl/ inside it, ",
+      "move etl/data_clean/ to data/ beside etl/, and run eqaoetl::eqao_update() again",
       call. = FALSE
     )
   }
@@ -180,11 +201,11 @@ eqao_update <- function(path = ".") {
 
 #' The package version of a project
 #'
-#' @param path The project folder.
+#' @param path The top folder of the project, or its `etl/` folder.
 #' @return The version of eqaoetl the project was made or last updated with, or `""` when `path` is not a project.
 project_version <- function(path = ".") {
-  manifest <- file.path(path, MANIFEST)
-  if (!file.exists(manifest)) {
+  path <- etl_dir(path)
+  if (!file.exists(file.path(path, MANIFEST))) {
     return("")
   }
   read_manifest(path)$version[1]
@@ -196,9 +217,10 @@ project_version <- function(path = ".") {
 #' compared, not the version number, so a release that kept its number is caught too. A folder that is not a project is
 #' not checked.
 #'
-#' @param path The project folder.
+#' @param path The top folder of the project, or its `etl/` folder.
 #' @return `TRUE`, invisibly, when the project is up to date.
 stop_if_stale <- function(path = ".") {
+  path <- etl_dir(path)
   if (!file.exists(file.path(path, MANIFEST))) {
     return(invisible(TRUE))
   }

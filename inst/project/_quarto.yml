@@ -1,9 +1,9 @@
 # One site: the data dictionary (the home page), the examples (first in the menus), the build of the dataset (the four documents that write it) and how to set it up.
-# `quarto render` in this folder checks the computer (R/pre_render.R), builds the dataset into EQAO_DATA, then writes the site to _site/.
+# `quarto render` in this folder checks the computer (R/pre_render.R), builds the dataset into EQAO_DATA, then writes the site to docs/ beside this folder (etl/docs/ holds the examples' source).
 # The render list is the order of rendering: the four build documents come first, because the dictionary and the examples read what they write.
 project:
   type: website
-  output-dir: _site
+  output-dir: ../docs
   pre-render: Rscript R/pre_render.R
   post-render: Rscript R/post_render.R
   render:
@@ -153,7 +153,7 @@ website:
 
 format:
   html:
-    theme: [cosmo, styles/tcdsb.scss]
+    theme: [cosmo, styles/webstyle.scss]
     toc: true
     toc-depth: 2
     toc-expand: true

@@ -9,7 +9,7 @@ library(duckdb)
 theme_set(theme_minimal())
 
 # The folder of the dataset. To use another folder, type its path here.
-dataset <- file.path(Sys.getenv("EQAO_DATA", "../data_clean"), "restricted")
+dataset <- file.path(Sys.getenv("EQAO_DATA", "../../data"), "restricted")
 
 # Open the database read only, and tell it where its parquet files are.
 con <- dbConnect(duckdb(), file.path(dataset, "eqao.duckdb"), read_only = TRUE)

@@ -6,7 +6,7 @@
 # def_field() from spec.R, and nothing else, so a spec can be linted without the rest of the pipeline.
 
 SNAKE_CASE <- "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
-# The columns of `results` that the dictionary must describe whatever the spec maps: those the
+# The columns of `published_cells` that the dictionary must describe whatever the spec maps: those the
 # pipeline derives, and the key columns it adds when a file lacks them. The id columns the spec maps are
 # required too (check_dictionary).
 RESULTS_DERIVED <- c(
@@ -501,7 +501,7 @@ student_required <- function(spec, table) {
   unique(c(STUDENT_KEY_COLUMNS, own[[table]]))
 }
 
-# The tables this spec's files produce: `results` always, plus those its families and `students` lists name.
+# The tables this spec's files produce: `published_cells` always, plus those its families and `students` lists name.
 tables_produced <- function(spec) {
   from_blocks <- spec$columns |>
     map(\(block) {
@@ -529,7 +529,7 @@ WRITTEN_STUDENT_TABLES <- c(
 )
 
 # Dictionary: every table produced has an entry with a description, and every column a reader will see in
-# `results`, `source_files` and the student tables is described.
+# `published_cells`, `source_files` and the student tables is described.
 check_dictionary <- function(spec) {
   d <- spec$dictionary
   is_blank <- \(x) !is.character(x) || !nzchar(str_trim(x))

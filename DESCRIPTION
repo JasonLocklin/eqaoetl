@@ -1,6 +1,6 @@
 Package: eqaoetl
 Title: Tidy EQAO Results from the Files EQAO Provides
-Version: 1.0.0
+Version: 1.1.0
 Authors@R: person("Jason", "Locklin", email = "Jason@Locklin.science", role = c("aut", "cre"))
 Description: Reads the files that Ontario's Education Quality and
     Accountability Office (EQAO) sends a school board into a tidy,
@@ -51,6 +51,7 @@ Imports:
     tibble,
     tidyr,
     tidyverse,
+    writexl,
     yaml
 Roxygen: list(markdown = TRUE, roclets = "rd")
 Config/roxygen2/version: 8.1.1

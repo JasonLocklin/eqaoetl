@@ -7,7 +7,7 @@
 stop_if_stale(path = ".")
 }
 \arguments{
-\item{path}{The project folder.}
+\item{path}{The top folder of the project, or its \verb{etl/} folder.}
 }
 \value{
 \code{TRUE}, invisibly, when the project is up to date.

@@ -43,6 +43,7 @@ exported for those documents and are not a stable interface: use \code{\link[=eq
 \alias{home}
 \alias{RESULTS_KEY}
 \alias{LEVEL_LABELS}
+\alias{etl_dir}
 \alias{COLUMN_HOMES}
 \alias{count_check}
 \alias{embargoed_of}

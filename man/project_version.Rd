@@ -7,7 +7,7 @@
 project_version(path = ".")
 }
 \arguments{
-\item{path}{The project folder.}
+\item{path}{The top folder of the project, or its \verb{etl/} folder.}
 }
 \value{
 The version of eqaoetl the project was made or last updated with, or \code{""} when \code{path} is not a project.

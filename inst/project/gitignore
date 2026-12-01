@@ -1,9 +1,7 @@
 # Copied into a project as .gitignore by eqao_project() (a file named .gitignore would not be in the package).
-# The EQAO files and what is built from them hold student data: never commit them. The READMEs that say what each folder is for are tracked.
+# The EQAO files hold student data: never commit them. The README that says what the folder is for is tracked.
 /data_raw/*
 !/data_raw/README.md
-/data_clean/*
-!/data_clean/README.md
 
 # What quarto and R leave behind
 .quarto/
@@ -23,4 +21,3 @@
 *.duckdb
 
 /.quarto/
-/_site/

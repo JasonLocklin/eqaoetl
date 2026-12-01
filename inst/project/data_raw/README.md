@@ -8,4 +8,4 @@ because the files hold student data.
 * If no spec recognises a file name, the checks that run first when the site is rendered report it, and so do the raw build documents. `spec/README.md` says how to add a rule for it.
 * Put in the files of every school year you want in the dataset. Each year in a file name must have a spec in `spec/` (`G9_2025_...` is school year 2024-2025).
 
-Then, from the folder above this one, run `quarto render`. The Setup page of the site says what it does.
+Then, from `etl/`, the folder above this one, run `quarto render`. The Setup page of the site says what it does.

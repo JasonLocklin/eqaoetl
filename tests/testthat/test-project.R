@@ -1,6 +1,7 @@
 test_that("a new project holds the files the package ships, and an update keeps an edited file", {
-  path <- withr::local_tempdir()
-  expect_message(eqao_project(path), "EQAO project made")
+  top <- withr::local_tempdir()
+  expect_message(eqao_project(top), "EQAO project made")
+  path <- file.path(top, "etl")
   expect_true(file.exists(file.path(path, "_quarto.yml")))
   expect_equal(project_version(path), as.character(packageVersion("eqaoetl")))
   expect_true(stop_if_stale(path))

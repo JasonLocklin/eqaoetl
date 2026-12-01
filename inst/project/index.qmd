@@ -6,7 +6,7 @@ format:
 ---
 
 The dataset is a set of tables stored as parquet files. A DuckDB database names the tables and holds a few macros. This dictionary has one page for each table.
-Each page lists the table's columns and the values each column takes, so you can look up what to filter or group on. For `results` the page lists every indicator with its categories.
+Each page lists the table's columns and the values each column takes, so you can look up what to filter or group on. For `published_cells` the page lists every indicator with its categories.
 The pages work without JavaScript. Only the search box in the sidebar needs the site to be served (`quarto preview`). Besides the dictionary, the site has worked [examples](docs/start_here.qmd)
 (start there), the [build](build.qmd) that wrote the dataset, and the [setup](setup.qmd) page for a first run.
 

@@ -12,7 +12,7 @@
 # behave the same in R, Arrow and DuckDB.
 NONE <- "none"
 
-# The value columns of `results`, named as in the spec's `stats`. Each has a `<name>_na_reason` column, and
+# The value columns of `published_cells`, named as in the spec's `stats`. Each has a `<name>_na_reason` column, and
 # exactly one of the two is NA on every row.
 NUMBER_VALUES <- c(
   "count",
@@ -267,7 +267,7 @@ map_token <- function(tokens, map, default, what, where) {
   coalesce(mapped, default)
 }
 
-# The output dimensions of expanded `results` columns. Source tokens become the readable subject, subgroup and
+# The output dimensions of expanded `published_cells` columns. Source tokens become the readable subject, subgroup and
 # reporting window. Each category token moves to *_code, and the category columns hold its label and order.
 # `where` names the file rule in the error for a token with no label. The data (results_columns) and the
 # `source_dictionary` table both use this function, so both say the same.
@@ -308,7 +308,7 @@ output_coordinates <- function(cols, spec, where) {
 
 # The columns of one file rule that the spec maps, as `source_dictionary` rows. First come the id columns (role id, or dropped
 # for a column the spec deliberately does not keep). Then come the columns the families and student fields produce.
-# `results` columns carry the same dimensions as the data (output_coordinates()). The student tables carry what they have.
+# `published_cells` columns carry the same dimensions as the data (output_coordinates()). The student tables carry what they have.
 rule_source_dictionary <- function(spec, rule) {
   id <- rule$id
   if (!id %in% names(spec$columns)) {
@@ -319,17 +319,21 @@ rule_source_dictionary <- function(spec, rule) {
   id_rows <- tibble(
     source_column = names(ids),
     role = if_else(map_lgl(ids, is.null), "dropped", "id"),
-    # the id columns of a student-level file go to `students`, those of every other file to `results`
-    tidy_table = if ("results" %in% expanded$table) "results" else "students",
+    # the id columns of a student-level file go to `students`, those of every other file to `published_cells`
+    tidy_table = if ("published_cells" %in% expanded$table) {
+      "published_cells"
+    } else {
+      "students"
+    },
     indicator = unname(map_chr(ids, \(def) output_name(def) %||% NONE)),
     label_set = unname(map_chr(ids, def_field, field = "labels"))
   )
   in_results <- expanded |>
-    filter(table == "results") |>
+    filter(table == "published_cells") |>
     mutate(stat = unname(unlist(spec$stats)[stat])) |>
     output_coordinates(spec, str_c("file rule ", id))
   elsewhere <- expanded |>
-    filter(table != "results") |>
+    filter(table != "published_cells") |>
     mutate(
       subject = coalesce(
         map_chr(attributes, \(a) a$subject %||% NA_character_),

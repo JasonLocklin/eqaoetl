@@ -2,7 +2,7 @@
 #| echo: true
 # `flow`: the flow stage 1 was run for, "restricted" or "public".
 # The dataset folder stage 1 (the raw document of this flow) wrote is `<EQAO_DATA>/<flow>`: `raw/` and `eqao.duckdb`. EQAO_DATA is an environment variable
-#   (Sys.getenv). When it is not set, the folder is data_clean/ beside this document. This document adds the tidy tables
+#   (Sys.getenv). When it is not set, the folder is data/ beside etl/, this document's folder. This document adds the tidy tables
 #   `<dataset folder>/<table>.parquet` and, in `eqao.duckdb`, a view of each in schema `main`.
 # `spec`: the same spec folder stage 1 used.
 # A restricted dataset shows a finished public dataset beside it, `<EQAO_DATA>/public`, when stage 2 has finished there.
@@ -12,7 +12,7 @@ started <- Sys.time()
 flow <- params$flow
 data_root <- Sys.getenv("EQAO_DATA")
 if (!nzchar(data_root)) {
-  data_root <- "data_clean"
+  data_root <- "../data"
 }
 data_dir <- normalizePath(file.path(data_root, flow), winslash = "/")
 # a run that stops early must not leave the verdict of an earlier run behind
@@ -91,12 +91,12 @@ one row per source column (`spec_columns`) and one row per code of every label s
 ```{r spec-tables}
 columns_of_rule <- function(spec, id) {
   expanded <- expand_columns(spec, id)
-  is_student_file <- !"results" %in% expanded$table
+  is_student_file <- !"published_cells" %in% expanded$table
   ids <- file_id_columns(spec, id)
   id_rows <- tibble(
     source_column = names(ids),
     role = if_else(map_lgl(ids, is.null), "dropped", "id"),
-    tidy_table = if (is_student_file) "students" else "results",
+    tidy_table = if (is_student_file) "students" else "published_cells",
     output_name = unname(map_chr(ids, \(def) {
       output_name(def) %||% NA_character_
     })),
@@ -108,7 +108,7 @@ columns_of_rule <- function(spec, id) {
   attribute <- \(name) {
     map_chr(expanded$attributes, \(a) as.character(a[[name]] %||% NA))
   }
-  in_results <- expanded$table == "results"
+  in_results <- expanded$table == "published_cells"
   values <- expanded |>
     transmute(
       source_column = column,
@@ -241,7 +241,7 @@ add_findings(flag(
 ))
 add_findings(flag(
   "stat_missing",
-  cell_map |> filter(tidy_table == "results", role == "value", is.na(stat)),
+  cell_map |> filter(tidy_table == "published_cells", role == "value", is.na(stat)),
   "{file_name} {header}",
   "a results column has no stat (count, percent, ...)"
 ))
@@ -418,7 +418,7 @@ file_rows <- wide_ids |>
   rename(subject_from_id = subject) |>
   compute(name = "file_rows", temporary = TRUE)
 
-has_results <- cell_map |> filter(tidy_table == "results") |> nrow() > 0
+has_results <- cell_map |> filter(tidy_table == "published_cells") |> nrow() > 0
 has_students <- cell_map |> filter(tidy_table == "students") |> nrow() > 0
 unknown <- labelled |>
   filter(is_unknown_code) |>
@@ -450,7 +450,7 @@ reason_rules <- imap(
   \(reason, token) expr(raw == !!token ~ !!reason)
 )
 numbers <- cells |>
-  filter(tidy_table == "results", role == "value") |>
+  filter(tidy_table == "published_cells", role == "value") |>
   mutate(
     is_text = stat == "middle50_pct_correct",
     subject_from_name = subject,
@@ -667,20 +667,20 @@ reconcile <- tibble(
 add_findings(flag(
   "numbers_agree",
   reconcile$files_disagree,
-  "results",
+  "published_cells",
   "{n} number(s) hold different values in different files"
 ))
 add_findings(flag(
   "attributes_agree",
   n_rows(distinct_numbers |> filter(attributes_differ > 0L)),
-  "results",
+  "published_cells",
   "{n} number(s) are described differently (name, order, rollup flag) in different files. The build keeps the first file's description",
   "warning"
 ))
 add_findings(flag(
   "reconcile",
   filter(reconcile, numbers_read != numbers_kept + copies_collapsed),
-  "results",
+  "published_cells",
   "numbers read are not numbers kept plus copies collapsed"
 ))
 add_findings(flag(
@@ -796,7 +796,7 @@ add_findings(flag(
   "reconcile_wide",
   tibble(cells_in, values_in, cells_out, values_out) |>
     filter(cells_in != cells_out | values_in != values_out),
-  "results",
+  "published_cells",
   "{cells_in} cells and {values_in} values were read, but published_cells has {cells_out} rows and {values_out} values"
 ))
 ```
@@ -1373,7 +1373,7 @@ tibble(
 ## 7. Checks
 
 ```{r checks}
-# `published_cells` is every row. `results` holds the rows of the year's own file, without the columns that only tell the rows apart. The tables
+# `published_cells` is every row, the repeated prior-year figures too. The tables
 # made from others (DERIVED_TABLES) read them by name.
 if (has_results) {
   published_cells <- compute(
@@ -1715,14 +1715,14 @@ if (has_results) {
   add_findings(flag(
     "values",
     tibble(value = VALUES, bad) |> filter(bad > 0),
-    "results",
+    "published_cells",
     "{value} is empty where its reason is `none`, or filled where it is not"
   ))
   # every organisation has an org_id, and one school has the same org_id in every assessment
   add_findings(flag(
     "org_id",
     n_rows(results_all |> filter(org_id == "none")),
-    "results",
+    "published_cells",
     "{n} row(s) have no org_id"
   ))
   add_findings(flag(
@@ -1733,7 +1733,7 @@ if (has_results) {
       count(school_mident) |>
       filter(n > 1L) |>
       n_rows(),
-    "results",
+    "published_cells",
     "{n} school(s) have more than one org_id"
   ))
   # suppressed values must never reach the restricted flow
@@ -1749,7 +1749,7 @@ if (has_results) {
     } else {
       0
     },
-    "results",
+    "published_cells",
     "the restricted flow holds suppressed (not_reported) values"
   ))
   # a file whose numbers are almost all "no number" is probably empty or misread (a warning)
@@ -1809,7 +1809,7 @@ if (has_students) {
     "active_record",
     n_rows(g10 |> filter(is.na(active_record))),
     "students",
-    "{n} Grade 10 attempt(s) have no active_record: they are not counted (is_counted_attempt 0)",
+    "{n} Grade 10 attempt(s) have no active_record: they are not counted (they are in student_other_attempts)",
     "warning"
   ))
   add_findings(flag(

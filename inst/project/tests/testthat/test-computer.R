@@ -57,8 +57,8 @@ test_that("there is room and memory", {
   succeed()
 })
 
-test_that("the dataset folder (EQAO_DATA, else data_clean/) can be written", {
-  folder <- Sys.getenv("EQAO_DATA", file.path(root, "data_clean"))
+test_that("the dataset folder (EQAO_DATA, else data/ beside etl/) can be written", {
+  folder <- Sys.getenv("EQAO_DATA", file.path(dirname(root), "data"))
   dir.create(folder, recursive = TRUE, showWarnings = FALSE)
   probe <- file.path(folder, ".write_test")
   expect_true(file.create(probe))

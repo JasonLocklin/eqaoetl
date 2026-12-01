@@ -11,7 +11,7 @@ the health of the run. The reports are the audit of the run.
 
 Tidy data is a way to lay out a table so that analysis is simple. Each variable is a column, each observation is a row, and each kind of observation has its own table.
 EQAO's files are wide: they have a column for every combination of subject, student group and level, so the column names carry values. In this dataset those names become values of
-columns such as `indicator`, `subject`, `subgroup` and `category`, and a figure is one row of `results`. You filter on the values instead of choosing columns by name. The
+columns such as `indicator`, `subject`, `subgroup` and `category`, and a figure is one row of `published_cells`. The analysis tables (`results`, `levels`, ...) bring the figures of one organisation and subject together in a row. You filter on the values instead of choosing columns by name. The
 dictionary lists the values. Hadley Wickham's paper [Tidy Data](https://www.jstatsoft.org/article/view/v059i10) (Journal of Statistical Software, 2014) explains the idea.
 [R for Data Science, chapter "Data tidying"](https://r4ds.hadley.nz/data-tidy.html) shows how to work with tidy data in the tidyverse.
 
@@ -23,7 +23,7 @@ dictionary lists the values. Hadley Wickham's paper [Tidy Data](https://www.jsta
 
 ## How the dataset is built
 
-EQAO files (CSV, ZIP) → raw parquet (the same cells, as text) → tidy tables (`results`, `student_attempts`, ..., parquet files) → database (a view of each table, and macros).
+EQAO files (CSV, ZIP) → raw parquet (the same cells, as text) → tidy tables (`results`, `student_results`, ..., parquet files) → database (a view of each table, and macros).
 
 ## Principles
 
@@ -44,13 +44,21 @@ Each dataset is built into its own folder, so you can share the public one by it
 The restricted tidy document shows the finished public dataset beside its own tables (`public_results`, `public_published_cells`, `public_source_files`).
 Use them to compare what the suppressed files show with the unsuppressed figures.
 
-## What is in this folder
+## What is in the project
+
+```
+etl/               the project: run `quarto render` here (its files are listed below)
+data/              the datasets, restricted/ and public/: what EQAO_DATA names, or the default (not tracked by git)
+docs/              the rendered site (not tracked by git)
+```
+
+In `etl/`:
 
 ```
 _quarto.yml        the site: its pages, their order, and the scripts that run before and after the render
 index.qmd          the home page: the data dictionary
 dictionary/        the dictionary: tables/ (one page per table), macros, sources, changes and using. _table.qmd and _setup.R build them
-docs/              the examples: start_here.qmd, next_steps.qmd, schools.qmd, questionnaires.qmd, students.qmd (_setup.qmd is the setup they share)
+docs/              the source of the examples: start_here.qmd, next_steps.qmd, schools.qmd, questionnaires.qmd, students.qmd (_setup.qmd is the setup they share)
 build.qmd          the log of the build: the verdicts of the four documents
 01_raw_public.qmd, 02_tidy_public.qmd, 01_raw_restricted.qmd, 02_tidy_restricted.qmd
                    the four build documents. Each holds only its title and parameters, and includes the shared text of
@@ -63,8 +71,6 @@ tests/testthat/    the checks that run first: the computer, the package version,
 _eqaoetl.csv       the files eqaoetl::eqao_project() copied, and the package version (eqao_update() reads it)
 styles/            the colours of the site
 data_raw/          PUT THE EQAO FILES HERE (not tracked by git because it holds student data)
-data_clean/        what is written when EQAO_DATA is not set (not tracked by git)
-_site/             the rendered site (not tracked by git)
 ```
 
 ## What you get

@@ -12,7 +12,7 @@ The file `dictionary.parquet` in a dataset folder holds the dictionary as a tabl
 dataset through the environment variable `EQAO_DATA`, so you do not type a path. Set the variable once in `~/.Renviron` (`usethis::edit_r_environ()` opens the file):
 
 ```
-EQAO_DATA=D:/eqao/data_clean
+EQAO_DATA=C:/EQAO/data
 ```
 
 The folder holds `restricted/` and `public/`. These are the two datasets the stage documents write.

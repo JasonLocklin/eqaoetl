@@ -1,0 +1,9 @@
+# Copied into the top folder of a project as .gitignore by eqao_project() (a file named .gitignore would not be in the package).
+# The datasets hold student data, and the site is built from them: never commit them. etl/ has its own .gitignore.
+/data/*
+!/data/README.md
+/docs/
+
+# Safety net: data files are never source
+*.parquet
+*.duckdb

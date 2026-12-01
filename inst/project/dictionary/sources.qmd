@@ -21,7 +21,7 @@ dictionary <- read_dictionary(flow)
 sd <- tbl(con, "source_dictionary")
 latest <- sd |> summarise(year = max(school_year, na.rm = TRUE)) |> pull(year)
 one_file <- sd |>
-  filter(school_year == latest, tidy_table == "results", role == "value") |>
+  filter(school_year == latest, tidy_table == "published_cells", role == "value") |>
   distinct(file_id) |>
   arrange(file_id) |>
   head(1) |>
@@ -41,7 +41,7 @@ example |>
   transmute(
     `source column` = str_c("`", source_column, "`"),
     `EQAO says` = coalesce(eqao_text, "(no text)"),
-    `tidy column` = str_c("`", tidy_table, ".indicator` = ", indicator),
+    `tidy column` = str_c("`published_cells.indicator` = ", indicator),
     `other coordinates` = str_c(
       "subject ",
       subject,

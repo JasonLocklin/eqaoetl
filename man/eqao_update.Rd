@@ -7,7 +7,7 @@
 eqao_update(path = ".")
 }
 \arguments{
-\item{path}{The project folder.}
+\item{path}{The top folder of the project, or its \verb{etl/} folder.}
 }
 \value{
 A data frame of \code{file} and \code{action} (\code{added}, \code{replaced}, \code{unchanged} or \code{edited}), invisibly.

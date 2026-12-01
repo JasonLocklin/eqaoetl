@@ -137,6 +137,7 @@ utils::globalVariables(c(
     knitr::kable,
     rmarkdown::render,
     testthat::test_dir,
-    tidyverse::tidyverse_packages
+    tidyverse::tidyverse_packages,
+    writexl::write_xlsx
   )
 }

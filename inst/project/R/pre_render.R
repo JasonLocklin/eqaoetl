@@ -5,7 +5,7 @@
 if (nzchar(Sys.getenv("QUARTO_PROJECT_RENDER_ALL"))) {
   testthat::test_dir(
     "tests/testthat",
-    reporter = "summary",
+    reporter = testthat::SummaryReporter$new(show_praise = FALSE),
     stop_on_failure = TRUE
   )
 }

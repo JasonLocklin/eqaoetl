@@ -124,7 +124,7 @@ g6_math |>
 
 ## 5. Which schools changed the most since last year?
 
-The ten largest changes, up or down.
+The ten largest changes, up or down, from the largest rise to the largest drop.
 
 ```{r}
 g6_math |>
@@ -136,6 +136,7 @@ g6_math |>
   drop_na(change) |>
   arrange(desc(abs(change)), school_name) |>
   head(10) |>
+  arrange(desc(change), school_name) |>
   knitr::kable()
 ```
 

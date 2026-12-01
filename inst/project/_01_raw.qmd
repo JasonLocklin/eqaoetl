@@ -4,7 +4,7 @@
 #   and never opens an unsuppressed one.
 # `csvs`: the folder of EQAO files as received: CSV, gzipped CSV, ZIPs of them, in any sub-folders (data_raw/).
 # The dataset folder this document writes is `<EQAO_DATA>/<flow>`: `raw/` (one parquet file per CSV) and `eqao.duckdb` (views over it).
-#   EQAO_DATA is an environment variable (Sys.getenv). When it is not set, the folder is data_clean/ beside this document. One folder
+#   EQAO_DATA is an environment variable (Sys.getenv). When it is not set, the folder is data/ beside etl/, this document's folder. One folder
 #   per flow, so that the public one can be shared by itself.
 # `spec`: the project's spec/ folder. The specs are the package's; a file here replaces the package's spec of the same name, and a school year
 #   only this folder has is read too.
@@ -13,7 +13,7 @@ started <- Sys.time()
 flow <- params$flow
 data_root <- Sys.getenv("EQAO_DATA")
 if (!nzchar(data_root)) {
-  data_root <- "data_clean"
+  data_root <- "../data"
 }
 data_dir <- file.path(data_root, flow)
 dir.create(data_dir, recursive = TRUE, showWarnings = FALSE)

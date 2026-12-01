@@ -12,7 +12,7 @@ read too. Each build report names the files of this folder it read. Delete your 
 
 | Section | What it says |
 |---|---|
-| `files` | One rule per kind of file: a name pattern, and the assessment and product it holds. Every file must match one rule or an `ignore` rule. The product becomes the `product` column of every tidy table. The build never merges rows of two products. Two products are student-level and fill the student tables. These are `isd` (the `_ISD_SQ_` files) and `isd_cohort` (the `_ISD_Cohort_` files, which hold the students of that year's `isd` files a second time). Give a new student-level file whichever of the two names fits it. Analysts count students in `student_attempts` (`is_counted_attempt = 1`), which holds the `isd` records only. |
+| `files` | One rule per kind of file: a name pattern, and the assessment and product it holds. Every file must match one rule or an `ignore` rule. The product becomes the `product` column of `published_cells` and the student tables. The build never merges rows of two products. Two products are student-level and fill the student tables. These are `isd` (the `_ISD_SQ_` files) and `isd_cohort` (the `_ISD_Cohort_` files, which hold the students of that year's `isd` files a second time). Give a new student-level file whichever of the two names fits it. Analysts count students in `students` and `student_results`, which hold the `isd` records only (their dictionary pages say how to count). |
 | `id_columns`, `student_fields` | The columns that identify a row, and the student-level columns, each with its output name and label set. |
 | `subjects`, `windows`, `label_order`, `no_value_tokens` | Vocabularies of this year's files. |
 | `label_sets` | Source code to readable label, one set per column family. |

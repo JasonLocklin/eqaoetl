@@ -110,7 +110,8 @@ tbl(con, "results_by_group") |>
 
 ## 5. How far is each group from all students?
 
-A group's row also holds the figure for all students, in `all_students_met_standard_percent`. The gap is one subtraction.
+A group's row also holds the figure for all students, in `all_students_met_standard_percent`. The gap is one subtraction. Grade 6
+is used here because some boards' French Immersion students write only mathematics in Grade 3, which leaves their reading gap empty.
 
 ```{r}
 tbl(con, "results_by_group") |>
@@ -118,7 +119,7 @@ tbl(con, "results_by_group") |>
     org_level == "board",
     board_mident == board_id,
     school_year == latest,
-    assessment == "G3",
+    assessment == "G6",
     subject == "reading"
   ) |>
   transmute(
@@ -176,19 +177,28 @@ tbl(con, "results") |>
   knitr::kable()
 ```
 
-## 8. Why is a percent missing?
+## 8. Which results have no percent, and why?
 
-An empty percent has its reason in the column beside it: `not_reported` is EQAO's N/R (withheld), `no_data` its N/D, `below_one_percent` its "<1%", and `none` means
-the percent is there.
+A percent that EQAO did not publish is empty (`NA`), and the column beside it says why. `no_data` is EQAO's N/D (no data), for example
+when no one fully participated. `below_one_percent` is its "<1%". `not_reported` is its N/R, a small group withheld for privacy, which is
+found in the public dataset only: the restricted dataset is built from files that withhold nothing.
 
 ```{r}
 tbl(con, "results") |>
-  filter(school_year == latest) |>
-  count(org_level, reason = met_standard_percent_na_reason) |>
-  arrange(org_level, desc(n)) |>
+  filter(is.na(met_standard_percent)) |>
+  count(
+    school_year,
+    org_level,
+    assessment,
+    subject,
+    reason = met_standard_percent_na_reason
+  ) |>
+  arrange(school_year, org_level, assessment, subject) |>
   collect() |>
   knitr::kable()
 ```
+
+`n` is the number of rows with no percent.
 
 ```{r}
 #| include: false

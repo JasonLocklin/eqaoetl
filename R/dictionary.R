@@ -2,7 +2,7 @@
 #   source("R/dictionary.R")
 #
 # The dataset folder of a flow is <EQAO_DATA>/<flow>, where EQAO_DATA is an environment variable (set it once, in ~/.Renviron:
-# EQAO_DATA=/path/to/the/folder/that/holds/restricted/and/public). Without it, `root` falls back to data_clean/ of this project, the
+# EQAO_DATA=/path/to/the/folder/that/holds/restricted/and/public). Without it, `root` falls back to data/ beside the project folder etl/, the
 # folder the build documents write when they too are run without EQAO_DATA.
 
 # The project folder: the nearest folder, from the working folder up, that holds _quarto.yml (the documents of dictionary/ and docs/ run one level below it).
@@ -13,12 +13,12 @@ project_dir <- function() {
   )
 }
 
-# The folder that holds the datasets of the flows: EQAO_DATA, else data_clean/ of the project. A relative path is relative to the
+# The folder that holds the datasets of the flows: EQAO_DATA, else data/ beside the project folder etl/. A relative path is relative to the
 # project folder, which is where the build documents run, whatever folder the document that asks runs in.
 eqao_root <- function() {
   folder <- Sys.getenv("EQAO_DATA")
   if (!nzchar(folder)) {
-    folder <- "data_clean"
+    return(file.path(dirname(project_dir()), "data"))
   }
   if (grepl("^(/|~|[A-Za-z]:|\\\\)", folder)) {
     folder
