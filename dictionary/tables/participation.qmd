@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "participation"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "participation"
+```
+
+{{< include ../_table.qmd >}}

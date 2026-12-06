@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "source_files"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "source_files"
+```
+
+{{< include ../_table.qmd >}}

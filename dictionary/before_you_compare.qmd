@@ -1,0 +1,71 @@
+---
+title: "Before you compare"
+---
+
+Read this page before you put two figures side by side, add rows up or join two tables. Each point is a mistake that gives a
+plausible but wrong number with no error. The table pages say the same for their own table.
+
+## Empty values and `none`
+
+- **A key column is never empty.** Where it does not apply it holds `none`: `school_number` and `school_name` on board and province
+  rows, `board_number` and `board_name` on the province row, `subject`, `eligibility` and `administration` where the assessment has none.
+- **A value column is empty (NA) when there is no number,** and the reason column after it says why. The reasons are the same in every table:
+
+  | Reason | Meaning |
+  |---|---|
+  | `none` | The value is there. |
+  | `not_reported` | EQAO withheld the number (N/R). |
+  | `no_data` | EQAO has no data for it (N/D). |
+  | `below_one_percent` | EQAO printed `<1%`: a percent under 0.5, not zero. |
+  | `not_applicable` | The measure does not apply to this row (N/A). |
+  | `not_in_source` | EQAO publishes no such number for this row. |
+
+  The dictionary's `column_values` lists the reasons each column actually holds.
+- **A withheld school number makes a sum over schools too low.** For a board or the province, read its own row (`org_level`), not the
+  sum of its schools.
+
+## Keys and joins
+
+- **Join on the organisation and on everything that splits the rows:** `org_level`, `board_number`, `school_number`, `school_year`,
+  `assessment`, `eligibility`, `administration`, `language` and, where both tables have them, `subject` and the group columns. A join
+  on `school_number` alone matches every board and province row to each other (they all hold `none`).
+- **Names are not keys.** EQAO spells a school's name differently from year to year. Join and group on `school_number` and
+  `board_number`, and take the name from the row.
+- **Tables cover different school years.** The dictionary's table rows give each table's `first_school_year` and `last_school_year`:
+  check them before you join two tables, or the latest year of one finds no row in the other.
+
+## Rows that are not parts of a total
+
+- **`assessment` is a column, not a table.** A filter on `subject` alone mixes grades (Grades 3, 6 and 9 all have mathematics). Filter
+  `assessment` first.
+- **Language.** EQAO publishes the English-language and the French-language schools separately, and the province twice: one row per
+  `language`. A school's `province_percent` is the province of its own language. For Ontario as a whole, add the counts of the two
+  province rows and divide. Never average their percents.
+- **Grade 10.** The OSSLT has rows for first-time and previously eligible students (`eligibility`) and for the fall, spring and overall
+  administrations (`administration`). Overall is not fall plus spring (a student who wrote twice counts in both and once in overall).
+  Fix both columns.
+- **Student groups overlap and need not cover everyone.** A girl can also be an English language learner, so the rows of different
+  groups never add up to everyone. Even the groups of one type need not: some students are in no gender group. Compare a group with
+  `all_students_` beside it, not with the sum of the groups.
+- **A count repeated on every row of its group is called `base_count`** (the students a percent is of). Never add it up over rows: take
+  it once per group.
+- **The same figure once per subject.** In Grades 3 and 6, `profile` and the student `questionnaire` repeat their figures for the
+  students of each tested subject. Never add across subjects.
+
+## Percents and averages
+
+- **A mean of school percents is not the board's percent.** Schools differ in size. Use the board's own row, or add the schools' counts
+  and divide, knowing that a withheld school is left out:
+
+  ```r
+  summarise(percent = 100 * sum(met_standard_count) /
+    sum(fully_participating_count))
+  ```
+- **Percents are EQAO's, rounded.** A percent you compute from the counts can differ from the published one by rounding.
+
+## Years
+
+- **2021-2022 was a COVID year:** in-person students only, Grade 9 measured over the whole year at the end of the course, and a
+  Grade 10 previously eligible group of a different definition. Compare it with later years only with that in mind.
+- **The public and the restricted datasets differ on purpose.** The public files withhold small counts, and the restricted ones do not.
+  `release` says which a row is from. Never mix them in one comparison.

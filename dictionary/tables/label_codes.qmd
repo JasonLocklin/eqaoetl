@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "label_codes"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "label_codes"
+```
+
+{{< include ../_table.qmd >}}

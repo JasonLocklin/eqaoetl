@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "assessment_totals"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "assessment_totals"
+```
+
+{{< include ../_table.qmd >}}

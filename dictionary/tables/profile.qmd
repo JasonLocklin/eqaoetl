@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "profile"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "profile"
+```
+
+{{< include ../_table.qmd >}}

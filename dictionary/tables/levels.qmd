@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "levels"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "levels"
+```
+
+{{< include ../_table.qmd >}}

@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "coverage"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "coverage"
+```
+
+{{< include ../_table.qmd >}}

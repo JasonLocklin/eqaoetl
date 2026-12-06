@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "students"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "students"
+```
+
+{{< include ../_table.qmd >}}

@@ -1,0 +1,104 @@
+---
+title: "What changed"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+flow <- reference_flow()
+stopifnot("no dataset is built: set EQAO_DATA" = !is.na(flow))
+con <- eqao_connect(flow, root)
+sd <- tbl(con, DBI::Id("audit", "source_dictionary"))
+```
+
+## From year to year
+
+Columns are matched across years by assessment, product, eligibility and source column (file ids can change). Added: in the newer
+year only. Removed: in the older only. Re-mapped: in both, but the tidy table, indicator, label set or coordinates differ. The counts come
+from the catalog macro `source_changes(old_year, new_year)`.
+
+```{r}
+#| label: year-changes
+#| results: asis
+years <- sd |>
+  distinct(school_year) |>
+  arrange(school_year) |>
+  pull(school_year)
+if (length(years) < 2) {
+  cat(
+    "Only one school year is in this dataset, so there is nothing to compare.\n"
+  )
+} else {
+  compare <- \(old, new) {
+    changed <- DBI::dbGetQuery(con, "from source_changes(?, ?)", list(old, new))
+    total <- sd |>
+      filter(school_year == new) |>
+      distinct(assessment, product, eligibility, source_column) |>
+      count() |>
+      pull(n)
+    tibble::tibble(
+      from = old,
+      to = new,
+      added = sum(changed$change == "added"),
+      removed = sum(changed$change == "removed"),
+      remapped = sum(changed$change == "remapped"),
+      unchanged = total - sum(changed$change %in% c("added", "remapped"))
+    )
+  }
+  map2(head(years, -1), tail(years, -1), compare) |>
+    list_rbind() |>
+    mutate(across(c(added, removed, remapped, unchanged), as.character)) |>
+    md_table(c(14, 14, 12, 12, 12, 12))
+  newest <- last(years)
+  previous <- nth(years, -2)
+  cat(
+    "\nThe codes of label sets that differ between ",
+    previous,
+    " and ",
+    newest,
+    " (macro `label_changes`):\n\n",
+    sep = ""
+  )
+  differ <- DBI::dbGetQuery(
+    con,
+    "from label_changes(?, ?)",
+    list(previous, newest)
+  )
+  differ |>
+    transmute(
+      `label set` = label_set,
+      code,
+      change,
+      was = coalesce(was, ""),
+      now = coalesce(now, "")
+    ) |>
+    head(25) |>
+    md_table(c(28, 12, 12, 24, 24))
+  if (nrow(differ) > 25) {
+    cat(
+      "\n",
+      nrow(differ) - 25,
+      " more. Run the macro for all of them.\n",
+      sep = ""
+    )
+  }
+}
+```
+
+To list the columns that changed between two years, call the macro:
+
+```{r}
+#| label: use-source-changes
+#| echo: true
+#| eval: false
+DBI::dbGetQuery(
+  con,
+  "from source_changes('2024-2025', '2025-2026') where change = 'remapped'"
+)
+```
+
+```{r}
+#| include: false
+DBI::dbDisconnect(con)
+```

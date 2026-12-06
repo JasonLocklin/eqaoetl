@@ -1,0 +1,12 @@
+---
+toc-depth: 3
+title: "cohort_transitions"
+---
+
+```{r}
+#| label: table
+#| include: false
+table <- "cohort_transitions"
+```
+
+{{< include ../_table.qmd >}}
