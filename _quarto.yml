@@ -1,0 +1,163 @@
+# One site: the data dictionary (the home page), the examples (first in the menus), the build of the dataset (the four documents that write it) and how to set it up.
+# `quarto render` in this folder checks the computer and builds the dataset into EQAO_DATA (R/pre_render.R renders the four build documents,
+# listed in _quarto-build.yml), then writes the rest of the site to _site/ (docs/ holds the examples' source). The build comes first because the
+# dictionary and the examples read what it writes, and a Quarto that renders pages in parallel would otherwise start them before it ends.
+project:
+  type: website
+  output-dir: _site
+  pre-render: Rscript R/pre_render.R
+  post-render: Rscript R/post_render.R
+  render:
+    - index.qmd
+    - dictionary/before_you_compare.qmd
+    - dictionary/tables/results.qmd
+    - dictionary/tables/results_by_group.qmd
+    - dictionary/tables/levels.qmd
+    - dictionary/tables/levels_by_group.qmd
+    - dictionary/tables/participation.qmd
+    - dictionary/tables/assessment_totals.qmd
+    - dictionary/tables/profile.qmd
+    - dictionary/tables/questionnaire.qmd
+    - dictionary/tables/questionnaire_by_group.qmd
+    - dictionary/tables/strands.qmd
+    - dictionary/tables/strands_by_group.qmd
+    - dictionary/tables/cohorts.qmd
+    - dictionary/tables/cohort_results.qmd
+    - dictionary/tables/cohort_transitions.qmd
+    - dictionary/tables/published_cells.qmd
+    - dictionary/tables/published_numbers.qmd
+    - dictionary/tables/schools.qmd
+    - dictionary/tables/boards.qmd
+    - dictionary/tables/coverage.qmd
+    - dictionary/tables/students.qmd
+    - dictionary/tables/student_other_attempts.qmd
+    - dictionary/tables/student_cohort_records.qmd
+    - dictionary/tables/student_results.qmd
+    - dictionary/tables/student_prior_grade_results.qmd
+    - dictionary/tables/student_cohort_results.qmd
+    - dictionary/tables/student_answers.qmd
+    - dictionary/tables/student_missing_reasons.qmd
+    - dictionary/tables/source_files.qmd
+    - dictionary/tables/source_dictionary.qmd
+    - dictionary/tables/label_codes.qmd
+    - dictionary/macros.qmd
+    - dictionary/sources.qmd
+    - dictionary/changes.qmd
+    - dictionary/using.qmd
+    - docs/start_here.qmd
+    - docs/next_steps.qmd
+    - docs/schools.qmd
+    - docs/questionnaires.qmd
+    - docs/students.qmd
+    - build.qmd
+    - about.qmd
+    - setup.qmd
+
+website:
+  title: "Tidy EQAO data"
+  navbar:
+    background: primary
+    left:
+      - text: "Examples"
+        href: docs/start_here.qmd
+      - text: "Dictionary"
+        href: index.qmd
+      - text: "Build"
+        href: build.qmd
+    right:
+      - text: "Setup"
+        href: setup.qmd
+      - text: "About"
+        href: about.qmd
+  sidebar:
+    style: docked
+    search: true
+    contents:
+      - section: "Examples"
+        contents:
+          - docs/start_here.qmd
+          - docs/next_steps.qmd
+          - docs/schools.qmd
+          - docs/questionnaires.qmd
+          - docs/students.qmd
+      - section: "Data dictionary"
+        href: index.qmd
+        contents:
+          - dictionary/before_you_compare.qmd
+          - section: "Results and participation"
+            contents:
+              - dictionary/tables/results.qmd
+              - dictionary/tables/results_by_group.qmd
+              - dictionary/tables/levels.qmd
+              - dictionary/tables/levels_by_group.qmd
+              - dictionary/tables/participation.qmd
+              - dictionary/tables/assessment_totals.qmd
+              - dictionary/tables/profile.qmd
+          - section: "Questionnaires"
+            contents:
+              - dictionary/tables/questionnaire.qmd
+              - dictionary/tables/questionnaire_by_group.qmd
+          - section: "Strands and skills"
+            contents:
+              - dictionary/tables/strands.qmd
+              - dictionary/tables/strands_by_group.qmd
+          - section: "Cohorts"
+            contents:
+              - dictionary/tables/cohorts.qmd
+              - dictionary/tables/cohort_results.qmd
+              - dictionary/tables/cohort_transitions.qmd
+          - section: "Schools and boards"
+            contents:
+              - dictionary/tables/schools.qmd
+              - dictionary/tables/boards.qmd
+          - section: "Students"
+            contents:
+              - dictionary/tables/students.qmd
+              - dictionary/tables/student_other_attempts.qmd
+              - dictionary/tables/student_cohort_records.qmd
+              - dictionary/tables/student_results.qmd
+              - dictionary/tables/student_prior_grade_results.qmd
+              - dictionary/tables/student_cohort_results.qmd
+              - dictionary/tables/student_answers.qmd
+              - dictionary/tables/student_missing_reasons.qmd
+          - section: "Audit: the build's copy of the source files"
+            contents:
+              - dictionary/tables/published_cells.qmd
+              - dictionary/tables/published_numbers.qmd
+              - dictionary/tables/coverage.qmd
+              - dictionary/tables/source_files.qmd
+              - dictionary/tables/source_dictionary.qmd
+              - dictionary/tables/label_codes.qmd
+          - section: "Reference"
+            contents:
+              - dictionary/macros.qmd
+              - dictionary/sources.qmd
+              - dictionary/changes.qmd
+              - dictionary/using.qmd
+      - section: "Build"
+        href: build.qmd
+        contents:
+          - text: "Public: stage 1, raw"
+            href: 01_raw_public.html
+          - text: "Public: stage 2, tidy"
+            href: 02_tidy_public.html
+          - text: "Restricted: stage 1, raw"
+            href: 01_raw_restricted.html
+          - text: "Restricted: stage 2, tidy"
+            href: 02_tidy_restricted.html
+      - setup.qmd
+      - about.qmd
+
+format:
+  html:
+    theme: [cosmo, styles/webstyle.scss]
+    toc: true
+    toc-depth: 2
+    toc-expand: true
+    toc-title: "On this page"
+    page-layout: full
+    code-copy: true
+
+execute:
+  echo: false
+  warning: false

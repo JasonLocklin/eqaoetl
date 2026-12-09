@@ -5,7 +5,7 @@
 #   the IPRC columns in one coding,
 #   the reasons for an empty value (never beside a value),
 #   the questionnaire answers that are missing.
-# They are small functions on lazy (dbplyr) tables. _02_tidy.qmd calls them. They need dplyr, dbplyr, rlang, stringr and tibble.
+# They are small functions on lazy (dbplyr) tables. _02_tidy.qmd calls them. They need dplyr, dbplyr, purrr, rlang, stringr and tibble.
 # They read the column names of the student tables (spec/tidy.yaml describes them).
 
 # The organisation flags (per student): in the school's, board's and province's reports, and in the questionnaire reporting.
@@ -20,14 +20,15 @@ ORG_FLAGS <- c(
 INCLUDED <- "included%"
 NOT_FULLY_PARTICIPATING <- "excluded_not_fully_participating"
 
-# The assessments whose records hold a subject flag: Grades 3 and 6 (the flag is per subject, the organisation flags are on the `overall` row).
+# The assessments whose records hold a subject flag: Grades 3 and 6 (the flag is per subject, the organisation flags are on the `overall`
+# row).
 SUBJECT_FLAG_ASSESSMENTS <- c("G3", "G6", "G36")
 
 # ---- the flags on every row ----------------------------------------------------------------------------
 
-# Grades 3 and 6 hold the organisation flags on the student's `overall` row only. Copy them to the student's other rows (the overall row keeps
-# its own). A row whose attempt has no overall row keeps NA. Grades 9 and 10 hold them on their one row. `results`: rows of one product with
-# attempt_id, subject and the flag columns.
+# Grades 3 and 6 hold the organisation flags on the student's `overall` row only. Copy them to the student's other rows (the overall row
+# keeps its own). A row whose attempt has no overall row keeps NA. Grades 9 and 10 hold them on their one row. `results`: rows of one
+# product with attempt_id, subject and the flag columns.
 with_org_flags <- function(results) {
   flags <- intersect(ORG_FLAGS, colnames(results))
   results |>
@@ -51,7 +52,7 @@ attempt_org_flags <- function(results) {
     summarise(
       across(
         all_of(intersect(
-          c("include_school", "include_board", "include_provincial"),
+          setdiff(ORG_FLAGS, "include_sq"),
           colnames(results)
         )),
         \(x) max(x, na.rm = TRUE)
@@ -77,8 +78,9 @@ registered_rules <- function(
   )
 }
 
-# The rules of every school year, read from the specs. A spec's `registered_count_rule` names, by assessment (`all` for every assessment), why the student files
-# cannot give the registered count in its year. `file_cannot_tell` means the flags have only the codes 0 and 1. `no_rule` means the flags follow no single rule.
+# The rules of every school year, read from the specs. A spec's `registered_count_rule` names, by assessment (`all` for every assessment),
+# why the student files cannot give the registered count in its year. `file_cannot_tell` means the flags have only the codes 0 and 1.
+# `no_rule` means the flags follow no single rule.
 registered_rules_from_specs <- function(specs) {
   specs |>
     keep(\(spec) length(spec$registered_count_rule) > 0) |>
@@ -101,9 +103,10 @@ registered_rules_from_specs <- function(specs) {
     ))
 }
 
-# Whether each student file rule of every school year has an Administration column (`in_file`), and whether any year's file of its assessment and product has
-# one (`in_assessment`). The function reads this from the specs (`spec_columns` has one row per source column of every rule and year). It never reads the files a run loads.
-# So an empty administration is NA (`not_in_source`) or `none` (a single administration) the same way, whichever years a board loads.
+# Whether each student file rule of every school year has an Administration column (`in_file`), and whether any year's file of its
+# assessment and product has one (`in_assessment`). The function reads this from the specs (`spec_columns` has one row per source column of
+# every rule and year). It never reads the files a run loads. So an empty administration is NA (`not_in_source`) or `none` (a single
+# administration) the same way, whichever years a board loads.
 administration_in_specs <- function(specs, spec_columns) {
   rules <- specs |>
     map(\(spec) {
@@ -145,14 +148,15 @@ rule_reason_formulas <- function(rules) {
   })
 }
 
-# Whether each result row is in a published figure of its own administration (Grade 10 fall or spring, and for Grades 3, 6 and 9 the one figure).
-# Fully participating means the organisation flag is included, in Grades 3 and 6 the subject flag is included too, and the row has a level or an OSSLT outcome.
-# Registered means the organisation flag is included or not fully participating. It leaves out the subject the student is not required to write
-# (`level_na_reason` not_required) and the Grade 10 exempt outcome. The `overall` row of Grades 3 and 6 is no subject's figure (FALSE). A no-data case (flags 2 to 4) is registered and not
-# fully participating. NA where the organisation flag is missing. The registered column is NA with a reason where the year has no rule. `rules` is
-# registered_rules(). `results` has the columns of student_results (with_org_flags() applied first).
-# `level` and `level_na_reason` name the columns that hold the level the FILE states, before the back-fill from other files.
-# A donor level would turn an included no-data record into a fully participating one, and its reason would replace `not_required`.
+# Whether each result row is in a published figure of its own administration (Grade 10 fall or spring, and for Grades 3, 6 and 9 the one
+# figure). Fully participating means the organisation flag is included, in Grades 3 and 6 the subject flag is included too, and the row has
+# a level or an OSSLT outcome. Registered means the organisation flag is included or not fully participating. It leaves out the subject the
+# student is not required to write (`level_na_reason` not_required) and the Grade 10 exempt outcome. The `overall` row of Grades 3 and 6 is
+# no subject's figure (FALSE). A no-data case (flags 2 to 4) is registered and not fully participating. NA where the organisation flag is
+# missing. The registered column is NA with a reason where the year has no rule. `rules` is registered_rules(). `results` has the columns of
+# student_results (with_org_flags() applied first). `level` and `level_na_reason` name the columns that hold the level the FILE states,
+# before the back-fill from other files. A donor level would turn an included no-data record into a fully participating one, and its reason
+# would replace `not_required`.
 count_flags <- function(
   results,
   rules = registered_rules(),
@@ -221,8 +225,9 @@ with_overall_counts <- function(results) {
 
 # ---- the student-level counting columns ------------------------------------------------------------------
 
-# One row per attempt: fully participating in at least one subject (the published `fully_participating_any_subject_count`) and registered (the
-# organisation flag included or not fully participating. NA with its reason where the registered rule has none). `results`: rows with the administration columns.
+# One row per attempt: fully participating in at least one subject (the published `fully_participating_any_subject_count`) and registered
+# (the organisation flag included or not fully participating. NA with its reason where the registered rule has none). `results`: rows with
+# the administration columns.
 student_counts <- function(results) {
   results |>
     summarise(
@@ -276,14 +281,16 @@ sitting_rank_sql <- function(order = SITTING_ORDER, column = "administration") {
   )
 }
 
-# One row per attempt with `best_sitting`. It is TRUE for one record of a student, school year and assessment.
+# One row per attempt with `is_best_sitting`. It is TRUE for one record of a student, school year and assessment.
 # That record is chosen in this order:
-#   the higher level (a record without a level comes after every record with one, and the OSSLT outcome ranks successful over not yet successful),
+#   the higher level (a record without a level comes after every record with one, and the OSSLT outcome ranks successful over not yet
+#     successful),
 #   then the higher dot score (a range counts by its lower end, missing last),
 #   then the later sitting.
 # Every record without an OEN is its own student (TRUE). `students`: attempt_id, school_year, assessment, student_oen, administration.
-# `results`: attempt_id, level_order, osslt_outcome, dot_score. The dot score and the rule are inferred (EQAO gives no rule, and Grade 10's ActiveRecord takes the better outcome).
-best_sitting <- function(students, results) {
+# `results`: attempt_id, level_order, osslt_outcome, dot_score. The dot score and the rule are inferred (EQAO gives no rule, and Grade 10's
+# ActiveRecord takes the better outcome).
+is_best_sitting <- function(students, results) {
   rank <- results |>
     summarise(
       outcome_rank = max(
@@ -308,12 +315,7 @@ best_sitting <- function(students, results) {
     select(attempt_id, school_year, assessment, student_oen, administration) |>
     left_join(rank, by = "attempt_id") |>
     mutate(
-      sitting = case_when(
-        !!!imap(SITTING_ORDER, \(n, label) {
-          rlang::expr(administration == !!label ~ !!n)
-        }),
-        .default = 0L
-      ),
+      sitting = sql(sitting_rank_sql()),
       outcome_rank = coalesce(outcome_rank, -1L),
       dot_rank = coalesce(dot_rank, -1)
     ) |>
@@ -324,15 +326,16 @@ best_sitting <- function(students, results) {
       desc(sitting),
       attempt_id
     ) |>
-    mutate(best_sitting = is.na(student_oen) | row_number() == 1L) |>
+    mutate(is_best_sitting = is.na(student_oen) | row_number() == 1L) |>
     ungroup() |>
-    select(attempt_id, best_sitting)
+    select(attempt_id, is_best_sitting)
 }
 
 # ---- one coding of the IPRC exceptionality in every year ---------------------------------------------------------------------
 
-# The 2021-2022 files give one yes/no column per exceptionality (the spec reads each as `yes`, `no` or empty). From 2022-2023 the files give one coded column. The yes/no columns
-# and the label of each. The build folds them into iprc_exceptionality and does not write them.
+# The 2021-2022 files give one yes/no column per exceptionality (the spec reads each as `yes`, `no` or empty). From 2022-2023 the files give
+# one coded column. These are the yes/no columns and the label of each. The build folds them into iprc_exceptionality and does not write
+# them.
 IPRC_YES_NO <- c(
   iprc_behaviour = "behavioural",
   iprc_autism = "autism_spectrum_disorder",
@@ -340,7 +343,7 @@ IPRC_YES_NO <- c(
   iprc_language = "language_impairment",
   iprc_speech = "speech_impairment",
   iprc_learning = "learning_disability",
-  iprc_gifted = "giftedness",
+  is_iprc_gifted = "giftedness",
   iprc_intellectual = "mild_intellectual_disability",
   iprc_developmental = "developmental_disability",
   iprc_physical = "physical_disability",
@@ -348,8 +351,9 @@ IPRC_YES_NO <- c(
   iprc_multiple = "multiple_exceptionalities"
 )
 
-# iprc_exceptionality from the yes column where the column has no value of its own: the one exceptionality with yes. Several yes (none in the real files:
-# observed) is multiple_exceptionalities, EQAO's code for several (inferred). Does not drop the yes/no columns. with_iprc_gifted() replaces iprc_gifted.
+# iprc_exceptionality from the yes column where the column has no value of its own: the one exceptionality with yes. Several yes (none in
+# the real files: observed) is multiple_exceptionalities, EQAO's code for several (inferred). Does not drop the yes/no columns.
+# with_iprc_gifted() replaces is_iprc_gifted.
 with_iprc_exceptionality <- function(students) {
   cols <- intersect(names(IPRC_YES_NO), colnames(students))
   if (!length(cols)) {
@@ -379,8 +383,9 @@ with_iprc_exceptionality <- function(students) {
 
 # ---- how the student took the test ---------------------------------------------------------------------------------------------
 
-# A record that names a braille, audio or print version took an alternative version of the test, even where the Alternative_version flag says online.
-# (Some records give an audio version without the flag: observed.) A paper test stays paper. Empty (unknown) delivery with a version is alternative_version too.
+# A record that names a braille, audio or print version took an alternative version of the test, even where the Alternative_version flag
+# says online. (Some records give an audio version without the flag: observed.) A paper test stays paper. Empty (unknown) delivery with a
+# version is alternative_version too.
 with_delivery_mode <- function(students) {
   students |>
     mutate(
@@ -400,7 +405,8 @@ with_delivery_mode <- function(students) {
 
 # ---- a reason for an empty value only where the value is empty ----------------------------------------------------------
 
-# The rows of the reasons table without those of `column` whose record holds a value in `students` (a column filled after its reason was read).
+# The rows of the reasons table without those of `column` whose record holds a value in `students` (a column filled after its reason was
+# read).
 without_filled_reasons <- function(reasons, students, column) {
   filled <- students |>
     filter(!is.na(.data[[column]])) |>
@@ -408,7 +414,8 @@ without_filled_reasons <- function(reasons, students, column) {
   anti_join(reasons, filled, by = c("attempt_id", "column_name"))
 }
 
-# One row per column of `students` where the reasons table gives a reason to a record that holds a value there. Each row says how many records. There are none in a sound build.
+# One row per column of `students` where the reasons table gives a reason to a record that holds a value there. Each row says how many
+# records. There are none in a sound build.
 reason_contradictions <- function(reasons, students) {
   columns <- reasons |>
     distinct(column_name) |>
@@ -433,23 +440,26 @@ reason_contradictions <- function(reasons, students) {
 
 # ---- one gifted flag in every year -------------------------------------------------------------------------
 
-# TRUE when the exceptionality is giftedness, FALSE for every other student (also one without an IPRC), so that `iep == "has_iep" & !iprc_gifted` keeps them.
+# TRUE when the exceptionality is giftedness, FALSE for every other student (also one without an IPRC), so that
+# `iep == "has_iep" & !is_iprc_gifted` keeps them.
 with_iprc_gifted <- function(students) {
-  # the 2021-22 yes/no column of giftedness is its own answer: a student with gifted and another yes (folded into multiple_exceptionalities) is still gifted
-  own_yes <- if ("iprc_gifted" %in% colnames(students)) {
-    rlang::expr(coalesce(iprc_gifted == "yes", FALSE))
+  # the 2021-22 yes/no column of giftedness is its own answer: a student with gifted and another yes (folded into multiple_exceptionalities)
+  # is still gifted
+  own_yes <- if ("is_iprc_gifted" %in% colnames(students)) {
+    rlang::expr(coalesce(is_iprc_gifted == "yes", FALSE))
   } else {
     FALSE
   }
   students |>
     mutate(
-      iprc_gifted = !!own_yes |
+      is_iprc_gifted = !!own_yes |
         coalesce(iprc_exceptionality == "giftedness", FALSE)
     )
 }
 
-# How many records have more than one yes among the 2021-22 yes/no IPRC columns (folded into multiple_exceptionalities, none in the real files checked).
-# `cells` has one row per cell with file_name, row_id, tidy_table, role, output_name and value (the labelled cells of the build).
+# How many records have more than one yes among the 2021-22 yes/no IPRC columns (folded into multiple_exceptionalities, none in the real
+# files checked). `cells` has one row per cell with file_name, row_id, tidy_table, role, output_name and value (the labelled cells of the
+# build).
 iprc_folded_records <- function(cells) {
   cells |>
     filter(
@@ -466,8 +476,9 @@ iprc_folded_records <- function(cells) {
 }
 
 # A student with no exceptionality is empty in iprc_exceptionality, with the reason `missing_unknown`, in every year.
-# From 2022-23, EQAO's code -1 says it. In 2021-22 there is one yes/no column per exceptionality, all "no". The cell is empty with no code to read, so the build adds the reason (inferred: EQAO has no code for "none").
-# `has_iprc` holds the attempt_id of the records whose file has an IPRC column. A reason beside a value goes (a yes beside a -1 of another column).
+# From 2022-23, EQAO's code -1 says it. In 2021-22 there is one yes/no column per exceptionality, all "no". The cell is empty with no code
+# to read, so the build adds the reason (inferred: EQAO has no code for "none"). `has_iprc` holds the attempt_id of the records whose file
+# has an IPRC column. A reason beside a value goes (a yes beside a -1 of another column).
 with_iprc_reason <- function(reasons, students, has_iprc) {
   kept <- reasons |> without_filled_reasons(students, "iprc_exceptionality")
   empty <- students |>
@@ -489,12 +500,11 @@ with_iprc_reason <- function(reasons, students, has_iprc) {
   union_all(kept, empty)
 }
 
-
 # ---- the questionnaire answers that are missing -------------------------------------------------------------
 
-# EQAO counts an unanswered item as missing only for a respondent (a student who answered at least one item). The spec labels the unanswered code
-# `response_missing` in every year (code 0 from 2022-2023, -9 in 2021-2022). A student who answered nothing has `not_a_respondent` instead, for that code
-# and for -9 (`missing_unknown`). `answers`: attempt_id and response_na_reason (`none` for an answer).
+# EQAO counts an unanswered item as missing only for a respondent (a student who answered at least one item). The spec labels the unanswered
+# code `response_missing` in every year (code 0 from 2022-2023, -9 in 2021-2022). A student who answered nothing has `not_a_respondent`
+# instead, for that code and for -9 (`missing_unknown`). `answers`: attempt_id and response_na_reason (`none` for an answer).
 with_respondent_reasons <- function(answers) {
   answers |>
     mutate(

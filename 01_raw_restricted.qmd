@@ -1,0 +1,14 @@
+---
+title: "Restricted · Stage 1: EQAO files as raw parquet"
+date: now
+date-format: "YYYY-MM-DD HH:mm"
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  flow: restricted
+  spec: "spec"
+---
+
+{{< include _01_raw.qmd >}}

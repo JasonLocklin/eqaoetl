@@ -1,6 +1,6 @@
 # Spec loader and matcher: reads spec/<school_year>.yaml, classifies file names, and expands column families
-# into the source columns they stand for. Apart from read_spec() nothing here reads a file, so tests and the
-# pipeline call exactly the same code. This file needs no other file of the pipeline.
+# into the source columns they stand for. Apart from read_spec() and read_specs() nothing here reads a file, so tests and the
+# pipeline call exactly the same code.
 
 # The top-level keys every spec has once read: the year's own, then the tidy definitions that tidy.yaml supplies.
 REQUIRED_KEYS <- c(
@@ -20,7 +20,7 @@ REQUIRED_KEYS <- c(
   "dictionary"
 )
 
-# The keys of tidy.yaml: definitions of the tidy dataset that do not change from one school year to the next.
+# The keys of tidy.yaml and students.yaml: definitions of the tidy dataset that do not change from one school year to the next.
 # A year's spec does not repeat them.
 TIDY_KEYS <- c(
   "stats",
@@ -30,7 +30,8 @@ TIDY_KEYS <- c(
   "no_value_labels",
   "result_tokens",
   "dictionary",
-  "analysis_tables"
+  "analysis_tables",
+  "student_tables"
 )
 
 # The keys a year's spec may have besides the required ones: the linter reports any other key, which is most likely a misspelt one.
@@ -45,23 +46,27 @@ OPTIONAL_KEYS <- c(
   "ignore"
 )
 
-# The tidy.yaml beside a spec file, else the package's.
-spec_tidy <- function(folder) {
+# The tidy.yaml and students.yaml of a spec folder. A folder without a tidy.yaml uses OnSchools's, the definitions both datasets share.
+spec_tidy <- function(folder = "spec") {
   own <- file.path(folder, "tidy.yaml")
-  if (file.exists(own)) {
-    own
-  } else {
-    system.file("spec", "tidy.yaml", package = "eqaoetl")
-  }
+  c(
+    if (file.exists(own)) own else system.file("spec", "tidy.yaml", package = "OnSchools"),
+    file.path(folder, "students.yaml")
+  )
 }
 
-# Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml, which sits in the same
-# folder (`tidy` gives another path). The function stops when a key is absent. It also stops when a year's spec repeats a
+# Path of one spec file -> the spec as a nested list. It holds the year's own keys plus those of tidy.yaml and students.yaml
+# (`tidy`: their paths, which spec_tidy() finds). The function stops when a key is absent. It also stops when a year's spec repeats a
 # key of tidy.yaml (one fact, one home). Without a tidy.yaml the spec must carry all keys itself.
 read_spec <- function(path, tidy = spec_tidy(dirname(path))) {
   spec <- read_yaml(path)
-  if (file.exists(tidy)) {
-    shared <- read_yaml(tidy)
+  tidy <- tidy[file.exists(tidy)]
+  if (length(tidy)) {
+    shared <- do.call(c, map(tidy, read_yaml))
+    if (anyDuplicated(names(shared))) {
+      repeated <- unique(names(shared)[duplicated(names(shared))])
+      stop("tidy.yaml and students.yaml repeat keys: ", str_c(repeated, collapse = ", "), call. = FALSE)
+    }
     repeated <- intersect(names(spec), names(shared))
     if (length(repeated)) {
       stop(
@@ -81,8 +86,8 @@ read_spec <- function(path, tidy = spec_tidy(dirname(path))) {
       )
     }
     spec <- c(spec, shared)
-    # the analysis tables are described in tidy.yaml like the other tables
-    spec$dictionary <- c(spec$dictionary, shared$analysis_tables)
+    # the analysis and student tables are described like the other tables
+    spec$dictionary <- c(spec$dictionary, shared$analysis_tables, shared$student_tables)
   }
   missing <- setdiff(REQUIRED_KEYS, names(spec))
   if (length(missing)) {
@@ -102,17 +107,6 @@ read_spec <- function(path, tidy = spec_tidy(dirname(path))) {
 # An id column or a student field is written in the spec as an output name, or as {name, labels, ...}.
 # The output name of such an entry.
 output_name <- function(def) if (is.list(def)) def$name else def
-
-# EQAO's CamelCase stem of a question or measure as a snake_case indicator name.
-# A word starts at each capital that follows a lower-case letter or digit, and after an acronym. Underscores stay. The questionnaire's `SQRespondents_<theme>` becomes `respondents_<theme>`.
-# ("Interest_MathFavourite" -> "interest_math_favourite", "SQRespondents_ConfidenceMath" -> "respondents_confidence_math").
-indicator_name <- function(stem) {
-  stem |>
-    str_replace_all("([a-z0-9])([A-Z])", "\\1_\\2") |>
-    str_replace_all("([A-Z]+)([A-Z][a-z])", "\\1_\\2") |>
-    str_to_lower() |>
-    str_replace("^sq_respondents", "respondents")
-}
 
 # One named part of such an entry (its `labels`, say), NA when the entry is a bare name or lacks the part.
 def_field <- function(def, field) {
@@ -223,8 +217,9 @@ fill_template_rows <- function(template, grid) {
 expand_family <- function(family, template, spec) {
   template <- family$template %||% template
   # `variable` takes one of three forms. It can be a list of source names (the indicator is indicator_name() of each).
-  # It can be a map from source name to indicator. It can also be a list that mixes the two: a bare name, or an item {name: indicator} where EQAO's spelling must not decide the indicator.
-  # In a map the indicator may be {name, subject} when the subject belongs to the variable (OverallM: {name: overall_achievement, subject: Math}).
+  # It can be a map from source name to indicator. It can also be a list that mixes the two: a bare name, or an item {name: indicator} where
+  # EQAO's spelling must not decide the indicator. In a map the indicator may be {name, subject} when the subject belongs to the variable
+  # (OverallM: {name: overall_achievement, subject: Math}).
   variables <- family$variable
   items <- if (!is.null(names(variables))) {
     imap(variables, \(def, stem) list(stem = stem, def = def))
@@ -387,8 +382,8 @@ absent_columns <- function(header, spec, file_id) {
 # ---- duplicate columns in one header -----------------------------------------------------------
 
 # Some files repeat a column. A file block declares each repeat as
-# `duplicate_columns: {<extra header name>: <keeper header name>}`, where the two names are equal the
-# extra is the second occurrence. Returns one row per extra with its position in the header and its keeper's.
+# `duplicate_columns: {<extra header name>: <keeper header name>}`. When the two names are equal,
+# the extra is the second occurrence. Returns one row per extra with its position in the header and its keeper's.
 # Stops on a repeated name (compared without regard to case) that the block does not declare, and on a
 # declaration the header does not show.
 duplicate_plan <- function(header, spec, file_id) {
@@ -429,4 +424,25 @@ duplicate_plan <- function(header, spec, file_id) {
     )
   }
   plan
+}
+
+# Reads every school year's spec in a spec folder, with the year-independent definitions.
+read_specs <- function(folder = "spec") {
+  tidy <- spec_tidy(folder)
+  years <- list.files(folder, "^[0-9]{4}-[0-9]{4}\\.yaml$", full.names = TRUE)
+  map(years, \(p) {
+    spec <- read_spec(p, tidy = tidy)
+    # a copy renamed for a new year but not edited would claim last year's files beside last year's own spec
+    if (basename(p) != str_c(spec$school_year, ".yaml")) {
+      stop(
+        "the spec ",
+        p,
+        " says school_year ",
+        spec$school_year,
+        ": a spec's file name is its school year",
+        call. = FALSE
+      )
+    }
+    spec
+  })
 }

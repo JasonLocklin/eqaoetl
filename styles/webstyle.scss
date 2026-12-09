@@ -1,0 +1,44 @@
+/*-- scss:defaults --*/
+$board-red: #951B1E;
+$board-red-light: #FBEFEF;
+$primary: $board-red;
+$link-color: $board-red;
+$navbar-bg: $board-red;
+$navbar-fg: #ffffff;
+$font-family-sans-serif: "Century Gothic", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+$table-striped-bg: $board-red-light;
+
+/*-- scss:rules --*/
+// the header of the page
+.navbar { border-bottom: 4px solid #FFE3A6; }
+.navbar-brand, .navbar .nav-link { color: #ffffff !important; }
+.navbar .nav-link:hover { text-decoration: underline; }
+h1.title { color: $board-red; border-bottom: 2px solid #FFE3A6; padding-bottom: .25em; }
+h2 { color: $board-red; }
+
+// the tables: a red header, light stripes
+table { font-size: .9rem; }
+table thead tr, table > thead > tr > th {
+  background-color: $board-red;
+  color: #ffffff;
+  border-bottom: none;
+}
+table > tbody > tr:nth-child(odd) > * { background-color: #ffffff; }
+table > tbody > tr:nth-child(even) > * { background-color: $board-red-light; }
+table td code, table th code { white-space: nowrap; color: #5a1012; background: transparent; }
+// a wide table scrolls inside the page; on a narrow screen long names may wrap
+main table { display: block; overflow-x: auto; }
+@media (max-width: 768px) { table td code, table th code { white-space: normal; overflow-wrap: anywhere; } }
+
+// printing: the page without its navigation
+@media print {
+  #quarto-sidebar, #quarto-margin-sidebar, .navbar, #TOC { display: none; }
+  thead { display: table-header-group; }
+  table { font-size: .75rem; }
+}
+
+// the sidebar
+.sidebar-navigation .sidebar-item-section > a { color: $board-red; font-weight: bold; }
+
+// the "On this page" list shows without JavaScript too (Quarto collapses it until its script runs)
+#TOC ul.collapse { display: block; }

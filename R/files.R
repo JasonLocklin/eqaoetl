@@ -4,7 +4,7 @@
 #   public      reads suppressed files only (release digit 1). It never opens an unsuppressed file.
 #   restricted  reads unsuppressed files only (release digit 0), and reports one that holds a suppression token.
 # It also holds the check that every kind of file read in one school year was read in the others.
-# Needs match_files(), ignored_files() and file_rule() from spec.R, flag() from build.R, and the tidyverse.
+# Needs match_files(), ignored_files() and file_rule() from spec.R, flag() from OnSchools, and the tidyverse.
 
 # The tokens EQAO writes in place of a suppressed number, in English and French. An unsuppressed file has none.
 SUPPRESSION_TOKENS <- c("N/R", "S. R.")
@@ -22,7 +22,8 @@ specs_by <- function(specs, key) {
 }
 
 # `specs`: list of loaded specs. The result has one row per distinct file name, with its `action`.
-# The action is "load" (with the id, assessment, product, release and embargo tag of its file rule), "ignored", or "error" (with the `problem`).
+# The action is "load" (with the id, assessment, product, release and embargo tag of its file rule), "ignored", or "error" (with the
+# `problem`).
 classify_files <- function(file_names, specs) {
   # An empty data folder still gives the classification columns.
   if (!length(file_names)) {
@@ -50,7 +51,8 @@ classify_files <- function(file_names, specs) {
 }
 
 # One file name -> one row of classify_files(). `spec` is the spec of the year in the name, or NULL when there is
-# none. `specs` holds all specs. With them, the ignore rule of any spec can still ignore a file with no year in its name (a board's own derived student file).
+# none. `specs` holds all specs. With them, the ignore rule of any spec can still ignore a file with no year in its name (a board's own
+# derived student file).
 classify_one <- function(file_name, spec, specs = list()) {
   not_loaded <- \(action, problem) {
     tibble(
@@ -112,17 +114,17 @@ classify_one <- function(file_name, spec, specs = list()) {
   )
 }
 
-# Which of these file names belong to the other flow (a loadable file whose release digit is not this flow's). The function finds them from the name alone,
-# so a flow never opens, hashes or unzips the other flow's files.
+# The suppression digit of the file names each flow reads.
+flow_release <- c(public = "1", restricted = "0")
+
+# Which of these file names belong to the other flow (a loadable file whose release digit is not this flow's). The function finds them from
+# the name alone, so a flow never opens, hashes or unzips the other flow's files.
 other_flow_names <- function(file_names, specs, flow) {
   classified <- classify_files(unique(file_names), specs)
   at <- match(file_names, classified$file_name)
   classified$action[at] == "load" &
     str_sub(classified$release[at], -1) != flow_release[[flow]]
 }
-
-# The suppression digit of the file names each flow reads.
-flow_release <- c(public = "1", restricted = "0")
 
 # `classified`: from classify_files(). Returns its loadable rows with `skip`: NA for a file this flow reads,
 # otherwise the reason it does not. An embargoed file is read only when no final file of that name exists.
@@ -150,8 +152,8 @@ select_for_flow <- function(classified, flow) {
 
 # ---- reading -----------------------------------------------------------------------------------
 
-# The most bytes one file may hold: R holds a file's text as one string, and a string holds at most 2^31 - 1 bytes. EQAO's largest file so far
-# is about 6 MB (observed, 2026-11-18), so a larger file is more likely not an EQAO file than one that needs streaming.
+# The most bytes one file may hold: R holds a file's text as one string, and a string holds at most 2^31 - 1 bytes. EQAO's largest file so
+# far is about 6 MB, so a larger file is more likely not an EQAO file than one that needs streaming.
 MAX_FILE_BYTES <- 2^31 - 1
 
 # The bytes of one .csv or .csv.gz file (gzfile() reads both). The only place bytes are read, so tests can watch it.
@@ -210,56 +212,6 @@ read_file_bytes <- function(path, max_bytes = MAX_FILE_BYTES) {
   all_bytes
 }
 
-# Bytes -> list(text, encoding). The encoding is found from the content, never assumed: a byte-order mark,
-# else valid UTF-8, else Windows-1252. A UTF-16 file (its byte-order mark, or the NUL bytes of its ASCII letters) stops with a message that says so:
-# EQAO writes none, and R cannot hold a NUL byte in a string.
-decode_text <- function(bytes) {
-  utf16 <- length(bytes) >= 2 &&
-    (all(bytes[1:2] == as.raw(c(0xff, 0xfe))) ||
-      all(bytes[1:2] == as.raw(c(0xfe, 0xff))))
-  if (utf16) {
-    stop(
-      "the file is UTF-16 (it starts with a UTF-16 byte-order mark): save it again as a UTF-8 CSV",
-      call. = FALSE
-    )
-  }
-  if (any(bytes == as.raw(0))) {
-    stop(
-      "the file holds NUL bytes, so it is UTF-16 or not a text file: save it again as a UTF-8 CSV",
-      call. = FALSE
-    )
-  }
-  bom <- length(bytes) >= 3 && all(bytes[1:3] == as.raw(c(0xef, 0xbb, 0xbf)))
-  if (bom) {
-    bytes <- bytes[-(1:3)]
-  }
-  text <- rawToChar(bytes)
-  if (validUTF8(text)) {
-    return(list(text = text, encoding = if (bom) "utf-8-bom" else "utf-8"))
-  }
-  text <- iconv(text, "CP1252", "UTF-8")
-  if (is.na(text)) {
-    stop("bytes are neither UTF-8 nor Windows-1252", call. = FALSE)
-  }
-  list(text = text, encoding = "cp1252")
-}
-
-# CSV text -> a tibble of character columns, exactly as written. There is no type guessing, no NA conversion and no
-# trimming. Repeated header names stay (the spec resolves them afterwards).
-parse_text <- function(text) {
-  # Blank lines after the last row (an export's trailing newlines) are not rows. A blank line anywhere else still is.
-  text <- str_replace(text, "(\r?\n)+$", "\n")
-  read_csv(
-    I(text),
-    col_types = cols(.default = col_character()),
-    na = character(),
-    trim_ws = FALSE,
-    name_repair = "minimal",
-    skip_empty_rows = FALSE,
-    progress = FALSE
-  )
-}
-
 # ---- the plan of a run ------------------------------------------------------------------------
 
 # The school year of the spec that covers a file name. Stops unless exactly one spec does.
@@ -308,11 +260,11 @@ name_language <- function(file_name) {
   if_else(language == "1", "E", language)
 }
 
-# 1. What the files read should hold, as the files read in other years say: every file rule (with its organisation level and language) read in one
-# year is expected in every year whose spec has that rule. A level is expected apart from the other, so a year with a province file and no board file of the
-# same rule is a gap. A missing file is a warning. A year with no file at all of an assessment is an error. A school year of the specs with no
-# file at all, whether between two years that were read or before the first or after the last, is a warning too.
-# `read`: only its `files` (file_name, id) is used, so the plan of a run can be checked before any file is read.
+# 1. What the files read should hold, as the files read in other years say: every file rule (with its organisation level and language) read
+# in one year is expected in every year whose spec has that rule. A level is expected apart from the other, so a year with a province file
+# and no board file of the same rule is a gap. A missing file is a warning. A year with no file at all of an assessment is an error. A
+# school year of the specs with no file at all, whether between two years that were read or before the first or after the last, is a warning
+# too. `read`: only its `files` (file_name, id) is used, so the plan of a run can be checked before any file is read.
 check_files_found <- function(read, specs) {
   by_year <- specs_by(specs, "file_year")
   found <- read$files |>
@@ -334,7 +286,8 @@ school_year_of_file_year <- function(by_year, file_year) {
   map_chr(file_year, \(year) by_year[[year]]$school_year)
 }
 
-# The school years of the specs with no file read (`found`, of check_files_found()): inside the range of the years read, and before and after it.
+# The school years of the specs with no file read (`found`, of check_files_found()): inside the range of the years read, and before and
+# after it.
 years_not_read <- function(by_year, found) {
   read_years <- as.integer(unique(found$file_year))
   if (!length(read_years)) {
@@ -357,8 +310,8 @@ years_not_read <- function(by_year, found) {
   )
 }
 
-# The file rules (with their organisation level and language) of `found` that a year read misses though its spec has them: one finding per year and
-# assessment, an error when the year has no file of that assessment at all. A year with no file at all is years_not_read()'s.
+# The file rules (with their organisation level and language) of `found` that a year read misses though its spec has them: one finding per
+# year and assessment, an error when the year has no file of that assessment at all. A year with no file at all is years_not_read()'s.
 files_missing <- function(by_year, found) {
   of_rule <- \(year, id, field) pluck(file_rule(by_year[[year]], id), field)
   # the release the flow reads, from the names read (NA when they are of both, as in a test of the check alone)
@@ -418,7 +371,7 @@ files_missing <- function(by_year, found) {
       "files_found",
       filter(holes, whole),
       "{where}",
-      "no file of this assessment was read, but other years have {n} ({ids})"
+      "no file of this assessment was read, but other years have {n} ({ids}): add the missing file(s) to data_raw/"
     ),
     flag(
       "files_found",

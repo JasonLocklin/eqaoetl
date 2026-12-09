@@ -1,11 +1,11 @@
-# Where the dataset is, and what is in it. The pages of the site source this file:
-#   source("R/dictionary.R")
+# Where the dataset is, and what is in it. The documents load this file through R/load.R.
 #
 # The dataset folder of a flow is <EQAO_DATA>/<flow>, where EQAO_DATA is an environment variable (set it once, in ~/.Renviron:
-# EQAO_DATA=/path/to/the/folder/that/holds/restricted/and/public). Without it, `root` falls back to data/ beside the project folder etl/, the
+# EQAO_DATA=/path/to/the/folder/that/holds/restricted/and/public). Without it, `root` falls back to data/ in the project folder, the
 # folder the build documents write when they too are run without EQAO_DATA.
 
-# The project folder: the nearest folder, from the working folder up, that holds _quarto.yml (the documents of dictionary/ and docs/ run one level below it).
+# The project folder: the nearest folder, from the working folder up, that holds _quarto.yml (the documents of dictionary/ and docs/ run one
+# level below it).
 project_dir <- function() {
   tryCatch(
     rprojroot::find_root(rprojroot::has_file("_quarto.yml")),
@@ -13,12 +13,17 @@ project_dir <- function() {
   )
 }
 
-# The folder that holds the datasets of the flows: EQAO_DATA, else data/ beside the project folder etl/. A relative path is relative to the
+# The version of this project: DESCRIPTION's.
+eqaoetl_version <- function() {
+  read.dcf(file.path(project_dir(), "DESCRIPTION"), "Version")[[1]]
+}
+
+# The folder that holds the datasets of the flows: EQAO_DATA, else data/ in the project folder. A relative path is relative to the
 # project folder, which is where the build documents run, whatever folder the document that asks runs in.
 eqao_root <- function() {
   folder <- Sys.getenv("EQAO_DATA")
   if (!nzchar(folder)) {
-    return(file.path(dirname(project_dir()), "data"))
+    return(file.path(project_dir(), "data"))
   }
   if (grepl("^(/|~|[A-Za-z]:|\\\\)", folder)) {
     folder
@@ -60,7 +65,8 @@ eqao_connect <- function(flow = "restricted", root = eqao_root()) {
 }
 
 # DuckDB's name of a column type as the one letter that readr and vroom use in `col_types`.
-# The letters are c character, i integer, d double, l logical, D date, t time, T date-time. A type with no such letter (a list, a decimal with a scale) keeps its DuckDB name.
+# The letters are c character, i integer, d double, l logical, D date, t time, T date-time. A type with no such letter (a list, a decimal
+# with a scale) keeps its DuckDB name.
 type_letter <- function(type) {
   letters <- c(
     VARCHAR = "c",
@@ -81,34 +87,4 @@ type_letter <- function(type) {
   )
   found <- unname(letters[toupper(type)])
   ifelse(is.na(found), type, found)
-}
-
-# The dictionary of one flow as nested lists. dict$results is the list of the columns of `results`.
-# names(dict$results) are their names, in table order. dict$results$percent is the description of that column.
-# The description carries its type letter, attr(dict$results$percent, "type"). The table's own description is attr(dict$results, "description").
-# Macros are not in the lists, because they are not tables with columns.
-eqao_dictionary <- function(flow = "restricted", root = eqao_root()) {
-  dictionary <- arrow::read_parquet(file.path(
-    eqao_dir(flow, root),
-    "dictionary.parquet"
-  ))
-  objects <- dictionary[
-    is.na(dictionary$column_name) & dictionary$kind != "macro",
-  ]
-  columns <- dictionary[!is.na(dictionary$column_name), ]
-  columns <- columns[order(columns$name, columns$column_position), ]
-  one <- function(name) {
-    these <- columns[columns$name == name, ]
-    described <- Map(
-      function(text, type) structure(text, type = type_letter(type)),
-      these$column_description,
-      these$column_type
-    )
-    structure(
-      setNames(described, these$column_name),
-      description = objects$description[objects$name == name],
-      kind = objects$kind[objects$name == name]
-    )
-  }
-  setNames(lapply(objects$name, one), objects$name)
 }

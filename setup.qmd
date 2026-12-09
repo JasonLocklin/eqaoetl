@@ -1,0 +1,96 @@
+---
+title: "Setup"
+---
+
+This page shows how to get the project, build the dataset and open this site. The project is one folder. You get it with git and work in it. The folder holds `_quarto.yml`.
+
+## First run
+
+1. Install [R](https://cran.r-project.org) 4.6 or newer, [Quarto](https://quarto.org) 1.10 or newer and [git](https://git-scm.com). On Windows, tick
+   "add to PATH" for Quarto. Then get the project into a new folder. In a terminal (PowerShell, or the Terminal tab of RStudio):
+
+   ```
+   git clone https://github.com/JasonLocklin/eqaoetl C:/EQAO
+   ```
+
+   Open a terminal in `C:/EQAO`. Then install the R packages the project needs, OnSchools too. In R:
+
+   ```r
+   install.packages("pak")
+   pak::local_install_deps(".")
+   ```
+
+   This needs an internet connection. You can also download the ZIP of a release from GitHub and unzip it (see "Without git", below).
+2. Say where the data goes. The datasets go to the folder `data/` of the project, unless the environment variable `EQAO_DATA` names another folder. It will hold the two datasets, `restricted/` and `public/`.
+   To use another folder, open `~/.Renviron` (`usethis::edit_r_environ()` opens it), add a line such as `EQAO_DATA=D:/EQAO_data`, and restart R. The build documents write
+   to that folder. The dictionary and the examples read from it.
+   The build lets its database use up to 80% of the computer's memory, which is the fastest. If the computer becomes slow or runs out of memory while it builds, set `EQAO_MEMORY_LIMIT` (for example `6GB`) the same way: the database then keeps to that amount and spills the rest to disk.
+3. Copy all the EQAO files you have into `data_raw/` as received: CSVs, `.csv.gz`, or ZIPs of them, in any sub-folders (see `data_raw/README.md`).
+   For each school year, that is the summary files, suppressed and unsuppressed, and the student files (`ISD` in the name). They often arrive in separate folders or ZIPs.
+4. Build everything with `quarto render`, in the project folder. It checks the computer, the R packages and the file names in `data_raw/`. If a check fails, the message
+   says what to fix, and it lists each file name that no spec recognises (`spec/README.md` says how to add a rule for it). Then it renders the four build documents
+   (stage 1 and stage 2 of the public dataset, then of the restricted one). Last, it renders the rest of the site, which reads what the build documents wrote.
+   A full set of school years takes 10 to 20 minutes. Keep the computer awake. The render ends with an error when a build document does not end
+   with the verdict OK.
+5. Read the verdicts on the [Build](build.qmd) page. Every line should say `OK`. Each report has the detail.
+6. Open the site at `_site/index.html`, or run `quarto preview` to serve it. Some browsers and sandboxes refuse to load the site's scripts from a file on disk.
+   Then a page opens without its styles, or the search box does not work. In that case serve the folder with `quarto preview`,
+   or with `python3 -m http.server --directory _site`, and open `http://localhost:8000`.
+7. Use the data in `<EQAO_DATA>/restricted/` and `<EQAO_DATA>/public/`. The [dictionary](index.qmd) pages describe them.
+
+To render one document, for example after you fix a spec, run `quarto render 02_tidy_public.qmd --profile build`. A stage 2 document needs its stage 1 document to have run
+for the same flow. The restricted flow shows the public dataset beside its own tables, so render the public documents first.
+
+## Updating
+
+In the project folder, run `git pull`, then `pak::local_install_deps(".")` in R (a new version may need new packages). Your data, your datasets and the files you did not track are never touched.
+The Build page shows the version of the project that built the site. The new school years' specs arrive with the update.
+
+## The specs
+
+The specs (`spec/`: one file per school year, and `students.yaml`) say how the files of each school year are read. `tidy.yaml`, the definitions both datasets share, comes with the package OnSchools. To change a spec,
+edit it in `spec/` and commit the change. When you `git pull`, git names the file and the lines if your edit and ours meet. Every build report names the folder it read. `spec/README.md` says how to edit a spec.
+To change `tidy.yaml`, copy it into `spec/` first: the copy then replaces the one of OnSchools.
+
+## Without git
+
+Download the ZIP of a release from GitHub and unzip it into a new folder. Then follow the steps above from the second line of step 1. To update, download the new ZIP and unzip it into another new folder.
+Move your `data_raw/` files (and your `data/` folder, if you kept it there) into the new folder, and any spec you edited into its `spec/`. Compare an edited spec with the new one before you replace it.
+
+## If something fails
+
+| You see | Likely cause | Do this |
+|---|---|---|
+| `quarto: command not found` | Quarto is not on the PATH | Reinstall Quarto with "add to PATH" and open a new terminal. `quarto --version` should print a version. |
+| `there is no package called ...`, or "missing or too old" | An R package the project needs is not installed | Run `pak::local_install_deps(".")` in the project folder (First run, step 1). |
+| "Failed to download" a package | The saved list of packages is older than the server's | Run `pak::meta_update()`, then the install command again. |
+| A file "matches no file rule and no ignore rule" | EQAO named a file in a way the specs do not know | `spec/README.md`: add a file rule, or an ignore rule if the file is not wanted. |
+| "no spec for the year in the file name" | A new school year | Update the project (Updating, above): new school years arrive with it. If you cannot wait, `spec/README.md`, "Updating for a new school year". |
+| A stage 2 document runs out of memory | Not enough RAM | Close other programs or use a machine with at least 8 GB. DuckDB spills what does not fit to `<EQAO_DATA>/<flow>/_tmp`, so keep free disk space: at least 5 GB, and 3 times the size of `data_raw/`. |
+| "the student tables have no row for it ... so the build stops" | `data_raw/` holds the summary files of an assessment and school year, but not its student file (`_ISD_SQ_`) | Add that student file, or remove the summary files of that assessment and year. The build checks every published count against the students, so it needs both. |
+| "holds no file for the public dataset" (or the restricted one) | `data_raw/` holds only unsuppressed files, or only suppressed ones | Add the other files EQAO sent. To build one dataset alone, render its two documents: `quarto render 01_raw_restricted.qmd --profile build`, then `quarto render 02_tidy_restricted.qmd --profile build` (or the two `_public` ones). |
+| "no file of this assessment was read, but other years have ..." | One school year has the files of an assessment and another school year has none | Add the missing files. The build expects the same assessments in every school year of `data_raw/`, so that a missing file is not taken for missing results. |
+| "holds files this document did not write" | Something else is in `<EQAO_DATA>/<flow>/raw/` | Move it away. The build rebuilds that folder from scratch every time. |
+| "There is no restricted dataset in ..." | The dictionary or an example cannot find the data | Check that `EQAO_DATA` is set (`Sys.getenv("EQAO_DATA")`) and that the build ended OK. |
+| Anything else | | Send the reports (the Build page and the four documents), the terminal output and the result of `Rscript -e "sessionInfo()"`. Do not send the data. |
+
+## Reading the data without the site
+
+To read one table, open `<table>.parquet` (arrow, pandas, DuckDB). To read several tables, or the raw files too, open `eqao.duckdb` read-only and tell DuckDB where the dataset
+folder is. The views name their files relative to that folder (`<table>.parquet`, `raw/<file>.parquet`, never a full path), so you can move the folder or keep it under any user name.
+DuckDB looks for the files from the folder it was started in unless `file_search_path` says otherwise. The setting belongs to the connection and is not saved in the database, so set it every time you connect. In R:
+
+```r
+con <- DBI::dbConnect(duckdb::duckdb(), "<the folder>/eqao.duckdb", read_only = TRUE)
+DBI::dbExecute(con, "SET file_search_path = '<the folder>'")   # Windows: forward slashes, 'C:/data/eqao/restricted'
+```
+
+```python
+con = duckdb.connect("<the folder>/eqao.duckdb", read_only=True)
+con.sql("SET file_search_path = '<the folder>'")
+```
+
+DuckDB 1.x cannot open a database file written by DuckDB 2.0 or newer. The reverse works. Open the file with the version that built it or a newer one. The parquet files read in any version.
+
+The database holds no data. If you delete it, the parquet files are all there is, except the macros, which only the database has.
+The [examples](docs/start_here.qmd) answer common questions with dplyr on DuckDB.

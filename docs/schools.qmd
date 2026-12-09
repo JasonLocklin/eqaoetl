@@ -1,0 +1,194 @@
+---
+title: "Schools"
+execute:
+  echo: true
+  fig-width: 7
+  fig-height: 4
+---
+
+The board's schools: side by side, one school against the board and the province, the highest and lowest, and the ones that changed most.
+
+**Table on this page:** [results](../dictionary/tables/results.qmd) only. A school's row holds its own figures, and the board's and the province's
+beside them (`board_met_standard_percent`, `province_met_standard_percent`). Filter on `org_level == "school"` first: the board's own row is in the
+same table.
+
+{{< include _setup.qmd >}}
+
+The examples on this page are about Grade 6 mathematics. Change the two lines of `g6_math` for another assessment or subject.
+
+```{r}
+g6_math <- tbl(con, "results") |>
+  filter(
+    org_level == "school",
+    board_number == board_id,
+    assessment == "G6",
+    subject == "mathematics"
+  )
+```
+
+## 1. The board's schools side by side
+
+One row per school, one column per assessment and subject. A dash is a percent EQAO did not publish.
+
+```{r}
+options(knitr.kable.NA = "–")
+tbl(con, "results") |>
+  filter(
+    org_level == "school",
+    board_number == board_id,
+    school_year == latest,
+    assessment %in% c("G3", "G6", "G9")
+  ) |>
+  select(school_name, assessment, subject, met_standard_percent) |>
+  collect() |>
+  pivot_wider(
+    names_from = c(assessment, subject),
+    values_from = met_standard_percent
+  ) |>
+  arrange(school_name) |>
+  knitr::kable()
+```
+
+## 2. One school against the board and the province, over the years
+
+Type your school's number, six digits (045253). Here it is the school with the most Grade 6 students who wrote mathematics this year.
+
+```{r}
+#| fig-alt: >
+#|   Line chart with points. School years along the x-axis, the percent who met the standard in Grade 6 mathematics along the y-axis.
+#|   Three lines, one each for the school, its board and the province, show whether the school is above or below the board and the
+#|   province each year.
+school_id <- g6_math |>
+  filter(school_year == latest) |>
+  arrange(desc(fully_participating_count), school_number) |>
+  head(1) |>
+  pull(school_number)
+
+g6_math |>
+  filter(school_number == school_id) |>
+  select(
+    school_year,
+    school = met_standard_percent,
+    board = board_met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  collect() |>
+  pivot_longer(
+    c(school, board, province),
+    names_to = "who",
+    values_to = "percent"
+  ) |>
+  ggplot(aes(school_year, percent, colour = who, group = who)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Grade 6 mathematics: students who met the standard",
+    x = NULL,
+    y = "Percent",
+    colour = NULL
+  )
+```
+
+## 3. The highest and the lowest schools this year
+
+`fully_participating_count` is how many students the percent is about. Schools with fewer than 10 are left out: there, one student moves the
+percent by 10 points or more.
+
+```{r}
+g6_math |>
+  filter(
+    school_year == latest,
+    !is.na(met_standard_percent),
+    fully_participating_count >= 10
+  ) |>
+  select(school_name, fully_participating_count, met_standard_percent) |>
+  arrange(desc(met_standard_percent), school_name) |>
+  collect() |>
+  filter(row_number() <= 5 | row_number() > n() - 5) |> # the top five and the bottom five
+  knitr::kable()
+```
+
+## 4. How are the schools spread?
+
+Each bar counts the schools in a 10-point band of the share that met the standard.
+
+```{r}
+#| fig-alt: >
+#|   Histogram. The percent of students who met the standard in Grade 6 mathematics along the x-axis, in 10-point bands from 0 to 100,
+#|   the number of the board's schools along the y-axis. The shape shows how widely the schools' results are spread.
+g6_math |>
+  filter(school_year == latest, !is.na(met_standard_percent)) |>
+  select(met_standard_percent) |>
+  collect() |>
+  ggplot(aes(met_standard_percent)) +
+  geom_histogram(binwidth = 10, boundary = 0) +
+  labs(
+    title = "Grade 6 mathematics: schools by share who met the standard",
+    x = "Percent who met the standard",
+    y = "Schools"
+  )
+```
+
+## 5. Which schools changed the most since last year?
+
+The ten largest changes, up or down, from the largest rise to the largest drop.
+
+```{r}
+g6_math |>
+  filter(school_year %in% c(previous, latest)) |>
+  select(school_name, school_year, met_standard_percent) |>
+  collect() |>
+  pivot_wider(names_from = school_year, values_from = met_standard_percent) |>
+  mutate(change = .data[[latest]] - .data[[previous]]) |>
+  drop_na(change) |>
+  arrange(desc(abs(change)), school_name) |>
+  head(10) |>
+  arrange(desc(change), school_name) |>
+  knitr::kable()
+```
+
+## 6. In each year, how many schools were at or above the province?
+
+```{r}
+g6_math |>
+  filter(!is.na(met_standard_percent)) |>
+  summarise(
+    schools = n(),
+    at_or_above_province = sum(
+      if_else(met_standard_percent >= province_met_standard_percent, 1L, 0L),
+      na.rm = TRUE
+    ),
+    .by = school_year
+  ) |>
+  arrange(school_year) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 7. Do schools with a lower share of fully participating students have lower results?
+
+Each point is a school. `fully_participating_percent` is the share of the registered students who wrote every part.
+
+```{r}
+#| fig-alt: >
+#|   Scatter chart, one point per school of the board. The percent of students fully participating in Grade 6 mathematics along the
+#|   x-axis, the percent who met the standard along the y-axis. Points that rise from left to right show that schools with fuller
+#|   participation have higher results.
+g6_math |>
+  filter(school_year == latest) |>
+  select(fully_participating_percent, met_standard_percent) |>
+  collect() |>
+  drop_na() |>
+  ggplot(aes(fully_participating_percent, met_standard_percent)) +
+  geom_point() +
+  labs(
+    title = "Grade 6 mathematics, the board's schools",
+    x = "Percent fully participating",
+    y = "Percent who met the standard"
+  )
+```
+
+```{r}
+#| include: false
+dbDisconnect(con)
+```

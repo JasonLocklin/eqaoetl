@@ -1,9 +1,0 @@
-^\.Rprofile$
-^\.gitattributes$
-^inst/project/data_raw/(?!README\.md$)
-^inst/top/data/(?!README\.md$)
-^inst/docs$
-^inst/data$
-^inst/project/\.quarto$
-^LICENSE\.md$
-^\.github$

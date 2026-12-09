@@ -1,35 +1,18 @@
 Package: eqaoetl
 Title: Tidy EQAO Results from the Files EQAO Provides
-Version: 1.1.0
+Version: 1.2.0
 Authors@R: person("Jason", "Locklin", email = "Jason@Locklin.science", role = c("aut", "cre"))
 Description: Reads the files that Ontario's Education Quality and
     Accountability Office (EQAO) sends a school board into a tidy,
     self-documenting dataset ('Parquet' files and a 'DuckDB' database),
-    built by 'Quarto' documents. eqao_project() copies the project into a
-    folder of your own; eqao_update() brings it up to date after the package
-    is updated.
+    built by 'Quarto' documents. A project to clone with git: the files
+    of 'data_raw/' go in, 'quarto render' builds the dataset and the site.
 Depends:
     R (>= 4.6.0)
 License: MIT + file LICENSE
 URL: https://github.com/JasonLocklin/eqaoetl
 BugReports: https://github.com/JasonLocklin/eqaoetl/issues
-Encoding: UTF-8
 SystemRequirements: Quarto (>= 1.10)
-Collate:
-    'eqaoetl-package.R'
-    'spec.R'
-    'files.R'
-    'tables.R'
-    'lint.R'
-    'catalog.R'
-    'analysis.R'
-    'accounting.R'
-    'students.R'
-    'count_check.R'
-    'sums.R'
-    'build.R'
-    'dictionary.R'
-    'project.R'
 Imports: 
     arrow,
     DBI,
@@ -39,8 +22,8 @@ Imports:
     duckdb,
     fs,
     ggplot2,
-    jsonlite,
     knitr,
+    OnSchools,
     purrr,
     readr,
     rlang,
@@ -53,8 +36,7 @@ Imports:
     tidyverse,
     writexl,
     yaml
-Roxygen: list(markdown = TRUE, roclets = "rd")
-Config/roxygen2/version: 8.1.1
+Remotes:
+    github::JasonLocklin/OnSchools
 Config/testthat/edition: 3
-Suggests: 
-    withr
+Language: en-CA

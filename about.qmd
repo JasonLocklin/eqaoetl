@@ -1,0 +1,106 @@
+---
+title: "About"
+---
+
+Two stages turn the CSV files EQAO releases into a tidy, self-documenting dataset: parquet files and a DuckDB database of views over them. The first
+stage keeps every cell of every CSV exactly as written, as a parquet file. The second stage names and decodes the values, writes the tidy tables, runs the
+checks and builds the database. Each of the four build documents (two stages, public and restricted) explains what it does and ends with a Verdict on
+the health of the run. The reports are the audit of the run.
+
+## What "tidy data" means
+
+Tidy data is a way to lay out a table so that analysis is simple. Each variable is a column, each observation is a row, and each kind of observation has its own table.
+EQAO's files are wide: they have a column for every combination of subject, student group and level, so the column names carry values. In this dataset those names become values of
+columns such as `subject`, `subgroup`, `outcome` and `category`. A table such as `results` or `levels` holds the figures of one organisation and subject in a row.
+You filter on the values instead of choosing columns by name. The dictionary lists the values. Hadley Wickham's paper [Tidy Data](https://www.jstatsoft.org/article/view/v059i10) (Journal of Statistical Software, 2014) explains the idea.
+[R for Data Science, chapter "Data tidying"](https://r4ds.hadley.nz/data-tidy.html) shows how to work with tidy data in the tidyverse.
+
+## Further reading
+
+- Parquet: [the format](https://parquet.apache.org/docs/) and, for R, the [arrow package](https://arrow.apache.org/docs/r/).
+- DuckDB: the [documentation](https://duckdb.org/docs/) and its [R client](https://duckdb.org/docs/stable/clients/r).
+- EQAO: [eqao.com](https://www.eqao.com/) is the source of the files and of their definitions.
+
+## How the dataset is built
+
+EQAO files (CSV, ZIP) → raw parquet (the same cells, as text) → tidy tables (`results`, `student_results`, ..., parquet files) → database (a view of each table, and macros).
+
+## Principles
+
+1. Do not lose data. What EQAO sent ends up in the dataset without loss of information.
+2. Make the data document itself. EQAO's wording gives the human-readable names. The descriptions travel with the data in the parquet metadata, in `dictionary.parquet` and in the database.
+3. Error loudly and automatically. A check that fails stops the build, and nothing bad is written.
+4. Keep it simple to audit. An analyst who knows current R and the tidyverse can read, check and maintain it.
+
+## Two datasets
+
+Each dataset is built into its own folder, so you can share the public one by itself. The build always makes both, the public one first.
+
+| Flow | Reads | Folder |
+|---|---|---|
+| `public` | the suppressed files only (an unsuppressed file is never opened) | `<EQAO_DATA>/public/` |
+| `restricted` | the unsuppressed files and the student-level files | `<EQAO_DATA>/restricted/` (holds student data, so do not share it) |
+
+The restricted tidy document shows the finished public dataset beside its own tables (`public_results`, `audit.public_published_cells` and `audit.public_source_files`).
+Use them to compare what the suppressed files show with the unsuppressed figures.
+
+## What is in the project
+
+```
+_quarto.yml        the site: its pages, their order, and the scripts that run before and after the render
+index.qmd          the home page: the data dictionary
+dictionary/        the dictionary: tables/ (one page per table), macros, sources, changes and using. _table.qmd and _setup.R build them
+docs/              the source of the examples: start_here.qmd, next_steps.qmd, schools.qmd, questionnaires.qmd, students.qmd (_setup.qmd is the setup they share)
+build.qmd          the log of the build: the verdicts of the four documents
+01_raw_public.qmd, 02_tidy_public.qmd, 01_raw_restricted.qmd, 02_tidy_restricted.qmd
+                   the four build documents. Each holds only its title and parameters, and includes the shared text of
+_01_raw.qmd        stage 1: every CSV as a parquet file of the same cells, and a report of what was found
+_02_tidy.qmd       stage 2: names and values made readable, the tidy tables, the checks, the database
+setup.qmd, about.qmd   these two pages
+R/                 the helper functions the documents call (load.R sources them), and the scripts that run before and after the render (pre_render.R, post_render.R)
+spec/              the specs, one file for each school year, and students.yaml. spec/README.md says how to edit one
+tests/testthat/    the checks that run first: the computer, the R packages, and the file names in data_raw/
+styles/            the colours of the site
+DESCRIPTION        the version of the project and the R packages it needs
+data_raw/          PUT THE EQAO FILES HERE (not tracked by git because it holds student data)
+data/              the datasets, restricted/ and public/: what EQAO_DATA names, or this folder (not tracked by git)
+_site/             the rendered site (not tracked by git)
+```
+
+## What you get
+
+```
+<EQAO_DATA>/restricted/
+  <table>.parquet        the tidy tables: results, results_by_group, levels, levels_by_group, participation, assessment_totals, profile, questionnaire, questionnaire_by_group, strands, strands_by_group, cohorts, cohort_results, cohort_transitions, published_cells, published_numbers, coverage, students, student_other_attempts, student_cohort_records, student_results, student_prior_grade_results,
+                         student_cohort_results, student_answers, student_missing_reasons, source_files, source_dictionary, label_codes,
+                         and dictionary.parquet, which describes every table, column and macro
+  eqao.duckdb            views only: main.<table> over those files (what analysts read, and schools and boards, made from published_cells),
+                         audit.<table> over the build's copy of the source files (published_cells, published_numbers, source_files,
+                         source_dictionary, label_codes, coverage), macros, and raw.<file> over raw/
+  raw/<name>.parquet     one parquet file per CSV: the same name, the same cells (all text), the same columns
+  raw/_files, _columns, _inventory, _findings   what stage 1 found: files, and columns (the header as written and what the spec makes of it)
+  _findings.parquet      what stage 2 checked
+<EQAO_DATA>/public/      the same, without the student tables
+```
+
+Only the restricted dataset has the student tables. `dictionary.parquet` and the parquet file metadata describe every table and column,
+so the data documents itself. The dictionary pages of this site show the same descriptions.
+
+## Where the logic is
+
+| To change | Look in |
+|---|---|
+| What counts as a file, an expected file or an ignored file | `_01_raw.qmd` section 2 (the rules are the spec's `files` and `ignore`) |
+| What is checked about a file's header and cells | `_01_raw.qmd` section 3 |
+| How a number or a code is read | `_02_tidy.qmd` sections 3 and 4 |
+| How the numbers of a cell are paired | `_02_tidy.qmd` section 4 (`results-pair`) |
+| The back-fill of the achievement level | `_02_tidy.qmd` section 5 (`backfill`) |
+| What is checked about the result | `_02_tidy.qmd` section 7 |
+| How a school year's files and columns are read | the specs in `spec/` (see `spec/README.md`). The build stops on what an edit leaves out |
+| The helper functions the documents call | the folder `R/`, one file for each topic (`spec.R`, `files.R`, `tables.R`, ...). `R/load.R` sources them |
+
+## Tested with
+
+R 4.6.1, Quarto 1.10.19, and these packages: OnSchools (from its GitHub repository), arrow 26.0.0, DBI 1.3.0, dbplyr 2.6.0, digest 0.6.39, duckdb 2.0.0, knitr 1.52,
+rmarkdown 2.32, tidyverse 2.0.0 (dplyr 1.2.1, readr 2.2.0, ...) and yaml 2.3.12. Older versions of
+R and Quarto are not supported. Line endings are LF on every platform (`.gitattributes`), so the files are the same on Windows.

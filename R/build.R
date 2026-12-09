@@ -1,60 +1,8 @@
-# What the build page and the render scripts need to know about the four build documents. Each document ends by writing a
-# `_status.txt` in the folder it built. Line 1 is the verdict (OK or ERRORS). Line 2 is the flow. Line 3 is the minutes it took.
-# The four, in the order they are rendered: the public flow first (the restricted tidy document shows it beside its own tables).
-
-build_documents <- function() {
-  tibble::tibble(
-    flow = c("public", "public", "restricted", "restricted"),
-    stage = c("raw", "tidy", "raw", "tidy"),
-    document = c(
-      "01_raw_public.qmd",
-      "02_tidy_public.qmd",
-      "01_raw_restricted.qmd",
-      "02_tidy_restricted.qmd"
-    )
-  )
-}
-
-# The verdict, the minutes, and the errors and warnings of each of the four documents. A document that has not written its
-# status file (it was not run, or stopped before its Verdict) has the verdict "NOT RUN".
-build_verdicts <- function(root = eqao_root()) {
-  documents <- build_documents()
-  one <- function(flow, stage) {
-    folder <- if (stage == "raw") {
-      file.path(root, flow, "raw")
-    } else {
-      file.path(root, flow)
-    }
-    status <- file.path(folder, "_status.txt")
-    findings <- file.path(folder, "_findings.parquet")
-    lines <- if (file.exists(status)) readLines(status) else character()
-    severity <- if (file.exists(findings)) {
-      arrow::read_parquet(findings, col_select = "severity")$severity
-    } else {
-      character()
-    }
-    tibble::tibble(
-      verdict = if (length(lines)) lines[1] else "NOT RUN",
-      minutes = if (length(lines) >= 3) as.numeric(lines[3]) else NA_real_,
-      errors = sum(severity == "error"),
-      warnings = sum(severity == "warning")
-    )
-  }
-  dplyr::bind_cols(
-    documents,
-    purrr::map2(documents$flow, documents$stage, one) |> purrr::list_rbind()
-  )
-}
-
-# TRUE when all four documents ended OK.
-build_ok <- function(verdicts) {
-  nrow(verdicts) == 4 && all(verdicts$verdict == "OK")
-}
-
-# ---- the checks of the build: one row each ---------------------------------------------------------------------------------------------------
-# What each check tests, in the words the build pages show. `check` is the name a finding carries; `flows` says where it can run (the student-level
-# files exist in the restricted flow only). A check that finds nothing leaves no finding, so this list is how a page names it. Every finding of the documents
-# is made by `flag()` below, which stops on a name that is not here.
+# ---- the checks of the build: one row each -----------------------------------------------------------------------------------------------
+# What each check tests, in the words the build pages show. `check` is the name a finding carries, and `flows` says where it can run (the
+# student-level files exist in the restricted flow only). A check that finds nothing leaves no finding, so this list is how a page names it.
+# Every finding of the documents is made by OnSchools's `flag()`. check_table() shows a finding whose check is not here as a row of its own.
+# nolint start: commas_linter, line_length_linter. The columns stay aligned to read as a table.
 BUILD_CHECKS <- tibble::tribble(
   ~stage , ~check                   , ~flows       , ~what                                                                                                         ,
   "raw"  , "no_files"               , "both"       , "the folder holds at least one EQAO file"                                                                     ,
@@ -88,6 +36,7 @@ BUILD_CHECKS <- tibble::tribble(
   "tidy" , "flow"                   , "both"       , "no suppressed value in the restricted flow, no student rows in the public flow"                              ,
   "tidy" , "values"                 , "both"       , "a value is empty exactly where its reason says so; a file is not mostly empty"                               ,
   "tidy" , "key"                    , "both"       , "the key of every table is never empty and unique"                                                            ,
+  "tidy" , "school_board"           , "both"       , "a school number belongs to one board in each school year, in every table"                                    ,
   "tidy" , "lossless"               , "both"       , "every published number is in an analysis table or on a named exclusion"                                      ,
   "tidy" , "derived"                , "both"       , "the tables made from published_cells account for its rows and numbers"                                       ,
   "tidy" , "sum_participation"      , "both"       , "participation statuses add up to the registered count"                                                       ,
@@ -104,6 +53,7 @@ BUILD_CHECKS <- tibble::tribble(
   "tidy" , "field_conflict"         , "restricted" , "a student field has one value per record"                                                                    ,
   "tidy" , "student_results"        , "restricted" , "the result rows of the student tables add up"                                                                ,
   "tidy" , "backfill"               , "restricted" , "a back-filled result has a level"                                                                            ,
+  "tidy" , "backfill_replaced"      , "restricted" , "a level that another file replaces is counted (a note), and the file's own stays in level_in_file"           ,
   "tidy" , "org_flags"              , "restricted" , "the organisation flags of a record agree"                                                                    ,
   "tidy" , "active_record"          , "restricted" , "a Grade 10 student has one counted attempt"                                                                  ,
   "tidy" , "counted_attempt"        , "restricted" , "a student with two included records (reported)"                                                              ,
@@ -111,32 +61,75 @@ BUILD_CHECKS <- tibble::tribble(
   "tidy" , "missing_reasons"        , "restricted" , "no reason beside a value"                                                                                    ,
   "tidy" , "count_model"            , "restricted" , "the counting columns against the counts EQAO publishes"
 )
+# nolint end
 
-# The findings of one check of BUILD_CHECKS: one per row of `bad`, none when it has no row. `bad`: the offending rows (a local or lazy table), or a
-# count (the column `n`; 0 is no row). `where` and `message` are glue templates over its columns: "{n} row(s) have no org_id".
-flag <- function(check, bad, where, message, severity = "error") {
-  stopifnot(
-    "the check is not named in BUILD_CHECKS (R/build.R)" = check %in%
-      BUILD_CHECKS$check
-  )
-  bad <- if (is.numeric(bad)) {
-    tibble::tibble(n = bad[bad > 0])
-  } else {
-    dplyr::collect(bad)
-  }
-  if (!nrow(bad)) {
-    return(no_findings())
-  }
-  finding(
-    severity,
-    check,
-    as.character(stringr::str_glue_data(bad, where)),
-    as.character(stringr::str_glue_data(bad, message))
+# What the build page and the render scripts need to know about the four build documents. Each document ends by writing a
+# `_status.txt` in the folder it built. Line 1 is the verdict (OK or ERRORS). Line 2 is the flow. Line 3 is the minutes it took.
+# The four, in the order they are rendered: the public flow first (the restricted tidy document shows it beside its own tables).
+
+build_documents <- function() {
+  tibble::tibble(
+    flow = c("public", "public", "restricted", "restricted"),
+    stage = c("raw", "tidy", "raw", "tidy"),
+    document = c(
+      "01_raw_public.qmd",
+      "02_tidy_public.qmd",
+      "01_raw_restricted.qmd",
+      "02_tidy_restricted.qmd"
+    )
   )
 }
 
+# Ends a build document: its findings, then its `_status.txt` (written last, so a status that says OK has its findings beside it).
+# Returns the verdict.
+write_status <- function(findings, folder, flow, started) {
+  verdict <- if (any(findings$severity == "error")) "ERRORS" else "OK"
+  arrow::write_parquet(findings, file.path(folder, "_findings.parquet"))
+  minutes <- round(as.numeric(difftime(Sys.time(), started, units = "mins")), 1)
+  writeLines(c(verdict, flow, minutes), file.path(folder, "_status.txt"))
+  verdict
+}
+
+# The folder a build document writes its status and findings into.
+document_folder <- function(root, flow, stage) {
+  if (stage == "raw") file.path(root, flow, "raw") else file.path(root, flow)
+}
+
+# The verdict, the minutes, and the errors and warnings of each of the four documents. A document that has not written its
+# status file (it was not run, or stopped before its Verdict) has the verdict "NOT RUN".
+build_verdicts <- function(root = eqao_root()) {
+  documents <- build_documents()
+  one <- function(flow, stage) {
+    folder <- document_folder(root, flow, stage)
+    status <- file.path(folder, "_status.txt")
+    findings <- file.path(folder, "_findings.parquet")
+    lines <- if (file.exists(status)) readLines(status) else character()
+    severity <- if (file.exists(findings)) {
+      arrow::read_parquet(findings, col_select = "severity")$severity
+    } else {
+      character()
+    }
+    tibble::tibble(
+      verdict = if (length(lines)) lines[1] else "NOT RUN",
+      minutes = if (length(lines) >= 3) as.numeric(lines[3]) else NA_real_,
+      errors = sum(severity == "error"),
+      warnings = sum(severity == "warning")
+    )
+  }
+  dplyr::bind_cols(
+    documents,
+    purrr::map2(documents$flow, documents$stage, one) |> purrr::list_rbind()
+  )
+}
+
+# TRUE when all four documents ended OK.
+build_ok <- function(verdicts) {
+  nrow(verdicts) == 4 && all(verdicts$verdict == "OK")
+}
+
 # One row per check of the stage ("raw" or "tidy") in this flow, with what it tested and its result: passed, or how many errors, warnings
-# and notes it found; a check of the other flow is "not applicable". A finding whose check is not listed is a row too, so no finding is hidden.
+# and notes it found. A check of the other flow is "not applicable". A finding whose check is not listed is a row too, so no finding is
+# hidden.
 check_table <- function(findings, stage, flow) {
   listed <- BUILD_CHECKS[BUILD_CHECKS$stage == stage, ]
   extra <- setdiff(findings$check, BUILD_CHECKS$check)
@@ -168,10 +161,10 @@ check_table <- function(findings, stage, flow) {
   )
 }
 
-# ---- coverage: rows by table, organisation level and school year ------------------------------------------------------------------------------
-# `tables`: a named list of lazy (or local) tables. Returns one row per table and organisation level, one column per school year with the rows of
-# that year (a year with no rows is "-"). A table with no org_level column has the level "(none)"; one with no
-# school_year column is left out. A school year with no rows in a table that has rows in other years is the hole this grid shows.
+# ---- coverage: rows by table, organisation level and school year -------------------------------------------------------------------------
+# `tables`: a named list of lazy (or local) tables. Returns one row per table and organisation level, one column per school year with the
+# rows of that year (a year with no rows is "-"). A table with no org_level column has the level "(none)". A table with no school_year
+# column is left out. A school year with no rows in a table that has rows in other years is the hole this grid shows.
 coverage_grid <- function(tables) {
   counted <- purrr::imap(tables, function(x, name) {
     cols <- colnames(x)
@@ -203,9 +196,10 @@ coverage_grid <- function(tables) {
     }))
 }
 
-# ---- suppression: the share of published numbers EQAO withheld ---------------------------------------------------------------------------------
-# `cells`: the lazy published_cells. A number is a value column (`NUMBER_VALUES`, R/tables.R) of a row the source has a column for (its reason is not
-# `not_in_source`). Returns one row per school year and organisation level with `numbers`, `withheld` (reason `not_reported`: EQAO's N/R) and `share`.
+# ---- suppression: the share of published numbers EQAO withheld ---------------------------------------------------------------------------
+# `cells`: the lazy published_cells. A number is a value column (`NUMBER_VALUES`, R/tables.R) of a row the source has a column for (its
+# reason is not `not_in_source`). Returns one row per school year and organisation level with `numbers`, `withheld` (reason `not_reported`:
+# EQAO's N/R) and `share`.
 suppression_share <- function(cells, values = NUMBER_VALUES) {
   purrr::map(values, function(v) {
     reason <- rlang::sym(paste0(v, "_na_reason"))
@@ -236,21 +230,13 @@ suppression_share <- function(cells, values = NUMBER_VALUES) {
 build_check_table <- function(root = eqao_root()) {
   documents <- build_documents()
   purrr::pmap(documents, function(flow, stage, document) {
-    folder <- if (stage == "raw") {
-      file.path(root, flow, "raw")
-    } else {
-      file.path(root, flow)
-    }
+    folder <- document_folder(root, flow, stage)
     path <- file.path(folder, "_findings.parquet")
     status <- file.path(folder, "_status.txt")
     if (!file.exists(path) || !file.exists(status)) {
       return(NULL)
     }
-    check_table(
-      arrow::read_parquet(path),
-      if (stage == "raw") "raw" else "tidy",
-      flow
-    ) |>
+    check_table(arrow::read_parquet(path), stage, flow) |>
       dplyr::mutate(document = document, .before = 1)
   }) |>
     purrr::list_rbind()

@@ -1,0 +1,269 @@
+---
+title: "Background, questionnaires, strands and cohorts"
+execute:
+  echo: true
+  fig-width: 7
+  fig-height: 4
+---
+
+Beyond the share that met the standard: who the students are, what they and their teachers answered, how they did on each part of a test, how
+the same students did from Grade 6 to Grade 9, and where a number came from. More tables, and some queries add up several rows.
+
+**Tables on this page,** a few for each section:
+
+| Section | Tables |
+|:--|:--|
+| Background | [profile](../dictionary/tables/profile.qmd) |
+| Questionnaires | [questionnaire](../dictionary/tables/questionnaire.qmd), [questionnaire_by_group](../dictionary/tables/questionnaire_by_group.qmd) |
+| Strands | [strands](../dictionary/tables/strands.qmd), [strands_by_group](../dictionary/tables/strands_by_group.qmd) |
+| Cohorts | [cohort_results](../dictionary/tables/cohort_results.qmd), [cohort_transitions](../dictionary/tables/cohort_transitions.qmd) |
+| Where a number came from | [published_cells](../dictionary/tables/published_cells.qmd) |
+
+Each table has the province's figure beside the board's, as `results` does. A `_by_group` table is the same for a group of students.
+
+{{< include _setup.qmd >}}
+
+## 1. Background: who are the Grade 9 students?
+
+`profile` has one row per characteristic (gender, born outside Canada, first language, ...) and category, for each subject.
+
+```{r}
+tbl(con, "profile") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    org_level == "board",
+    board_number == board_id,
+    characteristic %in% c("gender", "born_outside_canada")
+  ) |>
+  select(
+    subject,
+    characteristic,
+    category,
+    count,
+    board = percent,
+    province = province_percent
+  ) |>
+  arrange(subject, characteristic, category) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 2. Questionnaires: how did the students answer a statement?
+
+`questionnaire` has one row per question and response. `respondent` says who answered (`student`, `teacher`, `principal`). This is the Grade 9
+students' answer to "I feel like I belong at school". The dictionary page of the table lists every question.
+
+```{r}
+tbl(con, "questionnaire") |>
+  filter(
+    school_year == latest,
+    respondent == "student",
+    assessment == "G9",
+    question == "feel_belong_at_school",
+    org_level == "board",
+    board_number == board_id
+  ) |>
+  arrange(response_order) |>
+  select(response, count, board = percent, province = province_percent) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 3. How many teachers and principals agree with the equity statements?
+
+Agreement adds two responses of one question, `somewhat_agree` and `strongly_agree`. A statement with a withheld percent is left out, because a sum
+that skips it would be too low.
+
+```{r}
+tbl(con, "questionnaire") |>
+  filter(
+    school_year == latest,
+    respondent %in% c("teacher", "principal"),
+    org_level == "province",
+    str_detect(question, "^equity_"),
+    response %in% c("somewhat_agree", "strongly_agree")
+  ) |>
+  summarise(
+    agree = sum(percent, na.rm = TRUE),
+    parts = sum(if_else(is.na(percent), 0L, 1L)),
+    .by = c(respondent, grade_taught, respondent_school_level, question)
+  ) |>
+  filter(parts == 2) |>
+  select(respondent, grade_taught, respondent_school_level, question, agree) |>
+  arrange(question, respondent) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 4. Do girls and boys answer a statement differently?
+
+`questionnaire_by_group` has the students' gender as `group_type == "gender"`. Not every year's files have it, so the example takes the latest year
+that does.
+
+```{r}
+gender_year <- tbl(con, "questionnaire_by_group") |>
+  filter(assessment == "G9", group_type == "gender") |>
+  summarise(year = max(school_year, na.rm = TRUE)) |>
+  pull(year)
+
+tbl(con, "questionnaire_by_group") |>
+  filter(
+    school_year == gender_year,
+    respondent == "student",
+    assessment == "G9",
+    group_type == "gender",
+    question == "feel_belong_at_school",
+    org_level == "province"
+  ) |>
+  arrange(response_order) |>
+  select(subgroup, response, percent) |>
+  collect() |>
+  pivot_wider(names_from = subgroup, values_from = percent) |>
+  knitr::kable()
+```
+
+## 5. Strands: on which parts of the test is the board above the province?
+
+A strand is one part of a test, such as number or algebra in mathematics. `avg_pct_correct` is the average percent of the strand's questions answered
+correctly. Three strands are categories of the achievement chart instead: `ku` (knowledge and understanding), `ap` (application) and `th` (thinking).
+
+```{r}
+tbl(con, "strands") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    org_level == "board",
+    board_number == board_id,
+    !is.na(avg_pct_correct)
+  ) |>
+  transmute(
+    strand,
+    board = avg_pct_correct,
+    province = province_avg_pct_correct,
+    difference = board - province
+  ) |>
+  arrange(difference) |>
+  collect() |>
+  knitr::kable(digits = 1)
+```
+
+## 6. Do boys and girls differ on a strand?
+
+```{r}
+tbl(con, "strands_by_group") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    group_type == "gender",
+    org_level == "province"
+  ) |>
+  select(strand, subgroup, avg_pct_correct) |>
+  collect() |>
+  pivot_wider(names_from = subgroup, values_from = avg_pct_correct) |>
+  mutate(gap = female - male) |>
+  arrange(strand) |>
+  knitr::kable(digits = 1)
+```
+
+## 7. Do the schools strong on a strand also have a high share meeting the standard?
+
+A strand row of a school holds the school's `met_standard_percent` for the same subject, so the two are on one row. Each point is a school.
+
+```{r}
+#| fig-alt: >
+#|   Scatter chart, one point per school of the board. The Grade 9 average percent correct on the number strand along the x-axis, the
+#|   percent who met the standard in mathematics along the y-axis. Points that rise from left to right show that schools strong on the
+#|   strand also have more students meeting the standard.
+tbl(con, "strands") |>
+  filter(
+    school_year == latest,
+    assessment == "G9",
+    strand == "number",
+    org_level == "school",
+    board_number == board_id
+  ) |>
+  select(avg_pct_correct, met_standard_percent) |>
+  collect() |>
+  drop_na() |>
+  ggplot(aes(avg_pct_correct, met_standard_percent)) +
+  geom_point() +
+  labs(
+    title = "Grade 9: the board's schools on the number strand",
+    x = "Average percent correct, number strand",
+    y = "Percent who met the standard"
+  )
+```
+
+## 8. Cohorts: did the students who met the standard in Grade 6 meet it again in Grade 9?
+
+EQAO matches the same students from one assessment to the next. `cohort` names the pair (`G6_G9` is Grade 6, then Grade 9). `prior_standard` splits
+the students by whether they met the standard the first time, and `from_count` is how many there were.
+
+```{r}
+tbl(con, "cohort_results") |>
+  filter(
+    school_year == latest,
+    cohort == "G6_G9",
+    org_level == "board",
+    board_number == board_id
+  ) |>
+  select(
+    subject,
+    prior_standard,
+    from_count,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  arrange(subject, prior_standard) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 9. From each Grade 6 level, which level did the students reach in Grade 9?
+
+`cohort_transitions` has one row per pair of levels. `percent` is the share of the students at the Grade 6 level who reached the Grade 9 level, so
+each row of the table adds up to about 100.
+
+```{r}
+tbl(con, "cohort_transitions") |>
+  filter(
+    school_year == latest,
+    cohort == "G6_G9",
+    org_level == "board",
+    board_number == board_id
+  ) |>
+  select(grade_6 = from_outcome, to_outcome, percent) |>
+  arrange(grade_6, to_outcome) |>
+  collect() |>
+  pivot_wider(names_from = to_outcome, values_from = percent) |>
+  knitr::kable()
+```
+
+## 10. Where did a number come from?
+
+`published_cells` has every number EQAO published, with the file and the columns it was read from. These are the board's Grade 9 shares at
+level 3 or 4, year by year.
+
+```{r}
+tbl(con, Id("audit", "published_cells")) |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    reporting_window == "current",
+    assessment == "G9",
+    product == "achievement",
+    indicator == "overall_achievement",
+    category == "level_3_or_4",
+    subgroup == "all"
+  ) |>
+  select(school_year, percent, source_file, source_columns) |>
+  arrange(school_year) |>
+  collect() |>
+  knitr::kable()
+```
+
+```{r}
+#| include: false
+dbDisconnect(con)
+```

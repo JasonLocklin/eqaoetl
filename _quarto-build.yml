@@ -1,0 +1,8 @@
+# The build profile: the four documents that write the dataset, in this order (the public flow first: the restricted stage 2 document
+# shows it beside its own tables). R/pre_render.R renders it before the rest of the site. One document: quarto render 02_tidy_public.qmd --profile build
+project:
+  render:
+    - 01_raw_public.qmd
+    - 02_tidy_public.qmd
+    - 01_raw_restricted.qmd
+    - 02_tidy_restricted.qmd

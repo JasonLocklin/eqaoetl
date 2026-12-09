@@ -1,0 +1,210 @@
+---
+title: "Counts by level, participation and student group"
+execute:
+  echo: true
+  fig-width: 7
+  fig-height: 4
+---
+
+The next questions after [Start here](start_here.qmd): how many students are at each level, how many were absent or exempt, how student groups
+compare, and how Grade 10 did on the OSSLT. Each example is one query on one table.
+
+**Tables on this page:** [levels](../dictionary/tables/levels.qmd) (the students at each level),
+[participation](../dictionary/tables/participation.qmd) (the students in each participation status),
+[results_by_group](../dictionary/tables/results_by_group.qmd) (`results` for a group of students) and [results](../dictionary/tables/results.qmd).
+Like `results`, each row of these tables holds the province's figure beside the board's.
+
+{{< include _setup.qmd >}}
+
+## 1. How many students are at each level?
+
+`levels` has one row per level. `below_level_1` is EQAO's NE1 (not enough evidence for level 1), and `outcome_order` puts the levels in order.
+
+```{r}
+tbl(con, "levels") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year == latest,
+    assessment == "G6",
+    subject == "mathematics"
+  ) |>
+  select(level = outcome, outcome_order, count, percent, province_percent) |>
+  arrange(outcome_order) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 2. The levels in a chart, against the province
+
+```{r}
+#| fig-alt: >
+#|   Bar chart. The achievement levels of Grade 6 mathematics in order along the x-axis, the percent of students along the y-axis. Each
+#|   level has two bars side by side, one for the board and one for the province, so the board's share at each level can be compared
+#|   with the province's.
+tbl(con, "levels") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year == latest,
+    assessment == "G6",
+    subject == "mathematics"
+  ) |>
+  select(
+    level = outcome,
+    outcome_order,
+    board = percent,
+    province = province_percent
+  ) |>
+  collect() |>
+  pivot_longer(c(board, province), names_to = "who", values_to = "percent") |>
+  ggplot(aes(fct_reorder(level, outcome_order), percent, fill = who)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Grade 6 mathematics: students at each level",
+    x = NULL,
+    y = "Percent",
+    fill = NULL
+  )
+```
+
+## 3. How many students were absent, exempt or did not participate?
+
+`participation` has one row per status. The statuses add up to the registered students (`base_count`, the same on every status row).
+
+```{r}
+tbl(con, "participation") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year == latest,
+    assessment == "G3"
+  ) |>
+  select(subject, status, count, base_count) |>
+  collect() |>
+  pivot_wider(names_from = status, values_from = count) |>
+  knitr::kable()
+```
+
+## 4. How do student groups compare?
+
+`group_type` says which kind of group (gender, English language learners, special education needs, ...) and `subgroup` which one. Groups of
+different types overlap (a student has a gender and may also be an English language learner), so add up only the groups of one `group_type`.
+
+```{r}
+tbl(con, "results_by_group") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year == latest,
+    assessment == "G6",
+    subject == "mathematics"
+  ) |>
+  select(
+    group_type,
+    subgroup,
+    fully_participating_count,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  arrange(group_type, subgroup) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 5. How far is each group from all students?
+
+A group's row also holds the figure for all students, in `all_students_met_standard_percent`. The gap is one subtraction. Grade 6
+is used here because some boards' French Immersion students write only mathematics in Grade 3, which leaves their reading gap empty.
+
+```{r}
+tbl(con, "results_by_group") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year == latest,
+    assessment == "G6",
+    subject == "reading"
+  ) |>
+  transmute(
+    group_type,
+    subgroup,
+    gap = met_standard_percent - all_students_met_standard_percent
+  ) |>
+  arrange(gap) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 6. By how many points did the board change since last year?
+
+`pivot_wider()` gives each year its own column, so the change is one subtraction.
+
+```{r}
+tbl(con, "results") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    school_year %in% c(previous, latest),
+    assessment %in% c("G3", "G6", "G9")
+  ) |>
+  select(school_year, assessment, subject, met_standard_percent) |>
+  collect() |>
+  pivot_wider(names_from = school_year, values_from = met_standard_percent) |>
+  mutate(change = .data[[latest]] - .data[[previous]]) |>
+  arrange(assessment, subject) |>
+  knitr::kable()
+```
+
+## 7. How did Grade 10 do on the OSSLT?
+
+Grade 10 has a row for each eligibility (`first_time_eligible`, `previously_eligible`) and administration (`fall`, `spring`, `overall`). Use
+`overall`, each student's best result of the year. Never add the administrations up: the same students are in more than one.
+
+```{r}
+tbl(con, "results") |>
+  filter(
+    org_level == "board",
+    board_number == board_id,
+    assessment == "G10",
+    administration == "overall"
+  ) |>
+  select(
+    school_year,
+    eligibility,
+    fully_participating_count,
+    board = met_standard_percent,
+    province = province_met_standard_percent
+  ) |>
+  arrange(eligibility, school_year) |>
+  collect() |>
+  knitr::kable()
+```
+
+## 8. Which results have no percent, and why?
+
+A percent that EQAO did not publish is empty (`NA`), and the column beside it says why. `no_data` is EQAO's N/D (no data), for example
+when no one fully participated. `below_one_percent` is its "<1%". `not_reported` is its N/R, a small group withheld for privacy, which is
+found in the public dataset only: the restricted dataset is built from files that withhold nothing.
+
+```{r}
+tbl(con, "results") |>
+  filter(is.na(met_standard_percent)) |>
+  count(
+    school_year,
+    org_level,
+    assessment,
+    subject,
+    reason = met_standard_percent_na_reason
+  ) |>
+  arrange(school_year, org_level, assessment, subject) |>
+  collect() |>
+  knitr::kable()
+```
+
+`n` is the number of rows with no percent.
+
+```{r}
+#| include: false
+dbDisconnect(con)
+```

@@ -1,0 +1,22 @@
+# The EQAO files hold student data, and the datasets and the site are built from them: never commit them.
+# The README of each folder, which says what it is for, is tracked.
+/data_raw/*
+!/data_raw/README.md
+/data/*
+!/data/README.md
+/_site/
+
+# What quarto and R leave behind
+/.quarto/
+**/*.quarto_ipynb
+*.rmarkdown
+*_files/
+*_cache/
+/*.html
+.Rhistory
+.RData
+.Rproj.user/
+
+# Safety net: data files are never source
+*.parquet
+*.duckdb
