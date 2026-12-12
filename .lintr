@@ -1,0 +1,7 @@
+linters: linters_with_defaults(
+    line_length_linter = line_length_linter(140),
+    object_name_linter = object_name_linter(styles = c("snake_case", "symbols"), regexes = c(constant = "^[A-Z][A-Z0-9_]*$")),
+    assignment_linter = assignment_linter(operator = c("<-", "<<-")),
+    object_usage_linter = NULL
+  )
+encoding: "UTF-8"
