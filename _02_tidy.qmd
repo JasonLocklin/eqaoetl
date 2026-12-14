@@ -78,6 +78,22 @@ if (length(strangers)) {
     call. = FALSE
   )
 }
+# where this run reads and writes. The console shows it now, and again under the error if the build stops on one
+where <- str_c(
+  "database: ", file.path(data_dir, "eqao.duckdb"), "\n",
+  "temporary files: ", file.path(data_dir, "_tmp"), "\n",
+  "parquet files read: ", file.path(data_dir, "raw"), "\n",
+  "parquet files written: ", data_dir, "\n"
+)
+cat(where, file = stderr())
+run_state <- new.env()
+reg.finalizer(
+  run_state,
+  \(state) {
+    if (!isTRUE(state$closed)) cat("The build stopped. It was using\n", where, file = stderr(), sep = "")
+  },
+  onexit = TRUE
+)
 con <- DBI::dbConnect(duckdb::duckdb(), file.path(data_dir, "eqao.duckdb"))
 run <- \(...) invisible(DBI::dbExecute(con, str_c(...)))
 run("set file_search_path = ", sql_text(data_dir))
@@ -88,6 +104,9 @@ if (nzchar(Sys.getenv("EQAO_MEMORY_LIMIT"))) {
   run("set memory_limit = ", sql_text(Sys.getenv("EQAO_MEMORY_LIMIT")))
 }
 run("set preserve_insertion_order = false") # no step depends on the order of rows. Sorting is explicit where it matters
+# DuckDB 2.0.1 for R on Windows can write a Roaring-compressed segment that it then reads as corrupt ("Corrupted Roaring segment"; DuckDB
+# R issue 3092). The other compression methods stay on. Remove this line once a DuckDB release fixes it and a real-data run passes
+run("set disabled_compression_methods = 'roaring'")
 # every problem found is a row here. The verdict at the end counts the errors, and nothing is written when there is one
 findings <- no_findings()
 add_findings <- function(new) findings <<- bind_rows(findings, new)
@@ -2322,6 +2341,7 @@ if (n_errors == 0) {
 #| label: close
 DBI::dbDisconnect(con, shutdown = TRUE)
 unlink(file.path(data_dir, "_tmp"), recursive = TRUE)
+run_state$closed <- TRUE
 ```
 
 ## Verdict
