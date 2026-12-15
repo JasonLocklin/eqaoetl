@@ -60,6 +60,7 @@ setup.qmd, about.qmd   these two pages
 R/                 the helper functions the documents call (load.R sources them), and the scripts that run before and after the render (pre_render.R, post_render.R)
 spec/              the specs, one file for each school year, and students.yaml. spec/README.md says how to edit one
 tests/testthat/    the checks that run first: the computer, the R packages, and the file names in data_raw/
+.github/           a monthly check on GitHub that a fresh install with the newest packages still passes those checks
 styles/            the colours of the site
 DESCRIPTION        the version of the project and the R packages it needs
 data_raw/          PUT THE EQAO FILES HERE (not tracked by git because it holds student data)

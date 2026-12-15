@@ -1,0 +1,58 @@
+# A fresh install, as the README describes it, on the newest R, Quarto and packages.
+# It runs the checks of tests/testthat/ on made-up file names, so a new release of a package
+# the project needs (duckdb, arrow, OnSchools and the rest) that breaks the setup shows up here
+# first. It holds no EQAO data and does not render the site.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 10 1 * *" # the first day of each month
+  workflow_dispatch:
+
+name: fresh-install
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-install:
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - uses: quarto-dev/quarto-actions/setup@v2
+
+      - name: Install the packages DESCRIPTION names, as the README says
+        shell: Rscript {0}
+        run: |
+          install.packages("pak")
+          pak::local_install_deps(".")
+
+      - name: Put made-up EQAO file names in data_raw/
+        shell: Rscript {0}
+        run: |
+          names <- c(
+            "G9_2025_B0E99001.csv", "G9_2025_B1E99001.csv",
+            "G9_2026_B0E99001.csv", "G9_2026_B1E99001.csv",
+            "G9_2026_P0E.csv", "G9_2026_P1E.csv",
+            "G36_2026_ISD_SQ_B0E99001.csv"
+          )
+          file.create(file.path("data_raw", names))
+
+      - name: Run the checks that run before a render
+        shell: Rscript {0}
+        run: |
+          sessionInfo()
+          testthat::test_dir("tests/testthat", reporter = "summary", stop_on_failure = TRUE)
